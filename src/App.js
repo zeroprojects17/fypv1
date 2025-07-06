@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, signInAnonymously, signInWithCustomToken } from 'firebase/auth'; // Added signInWithCustomToken
-import { getFirestore } from 'firebase/firestore'; // Import getFirestore if needed for future data storage
 
 // The UNIMAP knowledge base data, including Malay translations for patterns and responses.
 const uniselData = {
@@ -434,35 +433,59 @@ const uniselData = {
   }
 };
 
+// Helper function to extract single-language content from bilingual strings
+const getSingleLanguageContent = (text, languageMode) => {
+  if (typeof text !== 'string') return text; // Return as is if not a string
+
+  const parts = text.split(' / ');
+  if (parts.length === 2) {
+    if (languageMode === 'english') {
+      return parts[0].trim();
+    } else if (languageMode === 'malay') {
+      return parts[1].trim();
+    }
+  }
+  return text; // Return original if no split or unknown language mode
+};
+
 // Helper function to format the entire JSON data into a readable string for the LLM context
-const formatEntireDataForLlm = (uniselData) => {
+const formatEntireDataForLlm = (uniselData, languageMode) => {
   let formattedStr = "";
-  // Add general metadata - these parts might still be primarily in English for prompt context
-  formattedStr += `University Name: ${uniselData.metadata.university_name}\n`;
+
+  // Add general metadata - filter bilingual parts
+  formattedStr += `University Name: ${getSingleLanguageContent(uniselData.metadata.university_name, languageMode)}\n`;
   formattedStr += `Established: ${uniselData.metadata.established}\n`;
   formattedStr += "Campuses:\n";
   for (const campus of uniselData.metadata.campuses) {
-    formattedStr += `- ${campus.name} (${campus.type}, ${campus.location})\n`;
+    formattedStr += `- ${getSingleLanguageContent(campus.name, languageMode)} (${getSingleLanguageContent(campus.type, languageMode)}, ${getSingleLanguageContent(campus.location, languageMode)})\n`;
   }
   formattedStr += `Contact Phone: ${uniselData.metadata.contact.phone}\n`;
   formattedStr += `Contact Email: ${uniselData.metadata.contact.email}\n`;
   formattedStr += `Website: ${uniselData.metadata.website}\n`;
-  formattedStr += `Unique Facts: ${uniselData.metadata.unique_facts.join('; ')}\n\n`; // Use semicolon for clarity
+  formattedStr += `Unique Facts: ${uniselData.metadata.unique_facts.map(fact => getSingleLanguageContent(fact, languageMode)).join('; ')}\n\n`;
 
   // Iterate through each section and its intents
   for (const sectionObj of uniselData.intents) {
-    formattedStr += `--- Section: ${sectionObj.section} ---\n`;
+    formattedStr += `--- Section: ${getSingleLanguageContent(sectionObj.section, languageMode)} ---\n`;
     for (const intentObj of sectionObj.intents) {
-      formattedStr += `Tag: ${intentObj.tag}\n`;
+      formattedStr += `Tag: ${intentObj.tag}\n`; // Tag remains constant
+
+      // Patterns are for intent recognition, not for LLM output, so keep them as is or filter if needed
       if (intentObj.patterns) {
-        formattedStr += `  Patterns (EN/MY): ${intentObj.patterns.join(', ')}\n`;
+        formattedStr += `  Keywords/Phrases: ${intentObj.patterns.join(', ')}\n`;
       }
-      if (intentObj.responses) {
-        formattedStr += `  English Responses: ${intentObj.responses.join('; ')}\n`;
+
+      // Use only the relevant language responses
+      if (languageMode === 'english' && intentObj.responses) {
+        formattedStr += `  Responses: ${intentObj.responses.join('; ')}\n`;
+      } else if (languageMode === 'malay' && intentObj.responses_malay) {
+        formattedStr += `  Responses: ${intentObj.responses_malay.join('; ')}\n`;
+      } else if (languageMode === 'bilingual' && intentObj.responses && intentObj.responses_malay) {
+          formattedStr += `  Responses (EN): ${intentObj.responses.join('; ')}\n`;
+          formattedStr += `  Responses (MY): ${intentObj.responses_malay.join('; ')}\n`;
       }
-      if (intentObj.responses_malay) {
-        formattedStr += `  Malay Responses: ${intentObj.responses_malay.join('; ')}\n`;
-      }
+
+
       if (intentObj.metadata) {
         formattedStr += "  Details:\n";
         for (const key in intentObj.metadata) {
@@ -472,31 +495,35 @@ const formatEntireDataForLlm = (uniselData) => {
               const formattedListItems = [];
               if (intentObj.tag === 'faculties_overview') {
                 for (const item of value) {
-                  formattedListItems.push(`    - ${item.name || ''}: ${item.description || ''}`);
+                  formattedListItems.push(`    - ${getSingleLanguageContent(item.name, languageMode)}: ${getSingleLanguageContent(item.description, languageMode)}`);
                 }
               } else if (intentObj.tag === 'chancellery_info') {
                 for (const item of value) {
-                  formattedListItems.push(`    - ${item.title || ''}: ${item.name || ''}`);
+                  formattedListItems.push(`    - ${getSingleLanguageContent(item.title, languageMode)}: ${getSingleLanguageContent(item.name, languageMode)}`);
                 }
-              } else if (['diploma_programmes', 'degree_programmes'].includes(intentObj.tag)) {
+              } else if (['diploma_programmes', 'degree_programmes', 'postgraduate_programmes', 'foundation_programmes'].includes(intentObj.tag)) { // Added all program types
                 for (const item of value) {
-                  const facultyName = item.faculty || 'N/A';
-                  const programsList = (item.programs || []).join(', ');
+                  const facultyName = getSingleLanguageContent(item.faculty, languageMode) || 'N/A';
+                  const programsList = (item.programs || []).map(p => getSingleLanguageContent(p, languageMode)).join(', ');
                   formattedListItems.push(`    ${facultyName}: ${programsList}`);
                 }
+              } else if (intentObj.tag === 'management_overview') { // Handle management_teams specifically
+                 for (const item of value) {
+                    formattedListItems.push(`    - ${getSingleLanguageContent(item, languageMode)}`);
+                 }
               } else { // generic list of objects
                 for (const item of value) {
                   formattedListItems.push(`    - ${JSON.stringify(item)}`);
                 }
               }
               formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}:\n` + formattedListItems.join("\n") + "\n";
-            } else { // list of strings
-              formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${value.join(', ')}\n`;
+            } else { // list of strings (e.g., advantages, simple program lists)
+              formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${value.map(s => getSingleLanguageContent(s, languageMode)).join(', ')}\n`;
             }
           } else if (typeof value === 'object' && value !== null) {
-            if (key === 'programs' && intentObj.tag === 'fess_info') {
+            if (key === 'programs' && intentObj.tag === 'fess_info') { // Specific for FESS info programs
               for (const progType in value) {
-                formattedStr += `    ${progType.charAt(0).toUpperCase() + progType.slice(1)} Programs: ${value[progType].join(', ')}\n`;
+                formattedStr += `    ${progType.charAt(0).toUpperCase() + progType.slice(1)} Programs: ${value[progType].map(p => getSingleLanguageContent(p, languageMode)).join(', ')}\n`;
               }
             } else if (key === 'links' && intentObj.tag === 'international_student_info') {
               for (const linkType in value) {
@@ -506,7 +533,7 @@ const formatEntireDataForLlm = (uniselData) => {
               formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${JSON.stringify(value)}\n`;
             }
           } else { // simple key-value
-            formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${value}\n`;
+            formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${getSingleLanguageContent(value, languageMode)}\n`;
           }
         }
       }
@@ -516,12 +543,14 @@ const formatEntireDataForLlm = (uniselData) => {
   return formattedStr.trim();
 };
 
-// Pre-format the entire dataset once outside the component
-const fullDataContextForLlm = formatEntireDataForLlm(uniselData);
 
 // Main React App component
 const App = () => {
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => {
+    // Load messages from localStorage on initial render
+    const savedMessages = localStorage.getItem('chatMessages');
+    return savedMessages ? JSON.parse(savedMessages) : [];
+  });
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [isListening, setIsListening] = useState(false); // State for voice input active
@@ -539,7 +568,6 @@ const App = () => {
   const [loginError, setLoginError] = useState('');
   const [auth, setAuth] = useState(null);
   const [isAuthReady, setIsAuthReady] = useState(false); // New state for auth readiness
-  // const [db, setDb] = useState(null); // Uncomment if Firestore is used for data storage
 
   // Firebase Config (provided by user)
   const firebaseConfig = {
@@ -557,7 +585,6 @@ const App = () => {
     const app = initializeApp(firebaseConfig);
     const authInstance = getAuth(app);
     setAuth(authInstance);
-    // setDb(getFirestore(app)); // Uncomment if Firestore is used for data storage
 
     // Sign in with custom token or anonymously
     const initializeAuth = async () => {
@@ -596,6 +623,12 @@ const App = () => {
 
     return () => unsubscribe(); // Cleanup auth observer on unmount
   }, []); // Empty dependency array means this runs once on mount
+
+  // Effect to save messages to localStorage whenever they change
+  useEffect(() => {
+    localStorage.setItem('chatMessages', JSON.stringify(messages));
+  }, [messages]);
+
 
   // Define event handlers using useCallback at the top level
   const handleResult = useCallback((event) => {
@@ -672,18 +705,6 @@ const App = () => {
     };
   }, [voiceLang, isListening, handleResult, handleEnd, handleError]); // Added memoized callbacks to dependencies
 
-  // Function to determine the intent based on user input
-  const getIntent = (text) => {
-    const lowerText = text.toLowerCase();
-    for (const section of uniselData.intents) {
-      for (const intent of section.intents) {
-        if (intent.patterns && intent.patterns.some(pattern => lowerText.includes(pattern))) {
-          return intent.tag;
-        }
-      }
-    }
-    return null; // No matching intent
-  };
 
   const handleSendMessage = async (event, voiceInputText = null) => {
     if (event) event.preventDefault();
@@ -691,17 +712,29 @@ const App = () => {
     const userMessageText = voiceInputText !== null ? voiceInputText : input.trim();
     if (userMessageText === '') return;
 
-    const userMessage = { sender: 'user', text: userMessageText };
-    setMessages((prevMessages) => [...prevMessages, userMessage]);
+    const userMessage = { sender: 'user', text: userMessageText, timestamp: new Date().toISOString() };
+    setMessages((prevMessages) => [...prevMessages, userMessage]); // Add user message to state
     setInput(''); // Clear input after sending message
     setIsTyping(true);
 
+
+    // --- Store user query in localStorage ---
+    const storedQueries = JSON.parse(localStorage.getItem('userQueries')) || [];
+    const newQueryRecord = {
+      userId: user ? user.uid : 'anonymous', // Use Firebase UID or 'anonymous'
+      queryText: userMessageText,
+      timestamp: new Date().toISOString(),
+    };
+    storedQueries.push(newQueryRecord);
+    localStorage.setItem('userQueries', JSON.stringify(storedQueries));
+    console.log('Query stored in localStorage:', newQueryRecord);
+    // --- END Store user query in localStorage ---
+
+
     let currentLanguageMode = languagePreference;
     let botResponseText = '';
-    let forceLlmGeneration = false; // New flag to force LLM
 
     const lowerText = userMessageText.toLowerCase();
-    let matchedIntent = null;
 
     // First, check for language control intents
     const languageControlSection = uniselData.intents.find(section => section.section === "Language Control");
@@ -712,68 +745,34 @@ const App = () => {
         setLanguagePreference(currentLanguageMode);
         // Direct language control responses should always be in the specified language
         botResponseText = currentLanguageMode === 'malay' ? languageControlIntent.responses_malay[0] : languageControlIntent.responses[0];
-        setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: botResponseText }]);
+        setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: botResponseText, timestamp: new Date().toISOString() }]);
         setIsTyping(false);
         return; // Handled directly, no LLM call needed
       }
     }
 
-    // Then, try to match other intents
-    for (const section of uniselData.intents) {
-      // Skip Language Control section as it's handled above
-      if (section.section === "Language Control") continue;
+    // Dynamically format the knowledge base based on the current language preference
+    const dynamicFullDataContextForLlm = formatEntireDataForLlm(uniselData, currentLanguageMode);
 
-      for (const intent of section.intents) {
-        if (intent.patterns && intent.patterns.some(pattern => lowerText.includes(pattern))) {
-          matchedIntent = intent;
-          break;
-        }
-      }
-      if (matchedIntent) break;
-    }
-
-    // Determine if LLM generation is needed for this intent
-    // Force LLM for any intent that has complex metadata that needs to be translated or formatted by LLM
-    if (matchedIntent && (matchedIntent.tag === 'chancellery_info' || matchedIntent.tag === 'apply_info' || matchedIntent.tag === 'why_choose_unisel' || matchedIntent.tag === 'faculties_overview' || matchedIntent.tag === 'fess_info' || matchedIntent.tag === 'international_student_info' || matchedIntent.tag === 'campus_facilities' || matchedIntent.tag === 'foundation_programmes' || matchedIntent.tag === 'diploma_programmes' || matchedIntent.tag === 'degree_programmes' || matchedIntent.tag === 'postgraduate_programmes' || matchedIntent.tag === 'management_overview' || matchedIntent.tag === 'president_message')) {
-      forceLlmGeneration = true;
-    }
-
-    // If not forcing LLM and a direct match is found, try to construct direct response
-    if (!forceLlmGeneration && matchedIntent) {
-      if (currentLanguageMode === 'malay' && matchedIntent.responses_malay && matchedIntent.responses_malay.length > 0) {
-        botResponseText = matchedIntent.responses_malay[0];
-      } else if (currentLanguageMode === 'english' && matchedIntent.responses && matchedIntent.responses.length > 0) {
-        botResponseText = matchedIntent.responses[0];
-      }
-      // Removed the 'bilingual' case here as per new requirement: only one language at a time
-
-      // Append metadata if available and not handled by LLM
-      // NOTE: Metadata appending here is for simple cases only. Complex metadata will be handled by LLM.
-      if (botResponseText) { // If a direct response was successfully constructed
-        setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: botResponseText }]);
-        setIsTyping(false);
-        return;
-      }
-    }
-
-    // Fallback to LLM if no direct response found or if forced for LLM generation
-    let languageInstruction = "Answer the user's question clearly and concisely in English only.";
+    // Fallback to LLM for all other queries to handle typos and generate dynamic responses
+    let languageInstruction = "Answer the user's question clearly and concisely in English only. Do not use any Malay phrases or sentences.";
     if (currentLanguageMode === 'malay') {
-      // Emphasize strict Malay output for LLM when Malay is preferred
       languageInstruction = "Answer the user's question clearly and concisely in **Malay only**. All information, including names, titles, and details from the provided UNIMAP Knowledge Base, must be presented as part of a fully Malay response. If a proper noun does not have a Malay equivalent, embed it directly into the Malay sentence without any English surrounding text. Do not use any English phrases or sentences.";
+    } else if (currentLanguageMode === 'bilingual') {
+      languageInstruction = "Answer the user's question clearly and concisely in both English and Malay. Provide the English response first, followed by the Malay response, separated by a forward slash (/). Ensure both versions are complete and accurate based on the provided information.";
     }
-    // Removed the 'bilingual' instruction here as per new requirement: only one language at a time
+
 
     try {
       const prompt = `You are a helpful chatbot providing information about Universiti Malaysia Perlis (UNIMAP).
-Your knowledge is strictly limited to the provided JSON data about UNIMAP below.
+Your knowledge is strictly limited to the provided JSON data about UNIMAP below, which is already filtered to the requested language.
 ${languageInstruction}
 If the information is not sufficient to fully answer the question, or if the question is outside the scope of the provided data, politely state that you don't have enough information on that specific topic in the requested language(s). Do not make up answers.
 Be tolerant of spelling mistakes and slight variations in phrasing in both English and Malay.
 
 ---
 UNIMAP Knowledge Base:
-${fullDataContextForLlm}
+${dynamicFullDataContextForLlm}
 ---
 
 User's Question: "${userMessage.text}"
@@ -782,7 +781,9 @@ Your Answer:`;
 
       const chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
       const payload = { contents: chatHistory };
-      const API_KEY = "AIzaSyAYA_6-LODOtcvI0CfOBfuXGKPDd4MLzso"; // Leave as empty string for Canvas to provide it.
+      // For local VS Code, you would need to define API_KEY here if not using environment variables.
+      // For Canvas, API_KEY is automatically provided.
+      const API_KEY = "AIzaSyAYA_6-LODOtcvI0CfOBfuXGKPDd4MLzso"; // Your API key. For Canvas, this can be empty. For local, it needs to be set.
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${API_KEY}`;
 
       const response = await fetch(apiUrl, {
@@ -801,8 +802,10 @@ Your Answer:`;
       let llmBotResponseText = "I'm sorry, I couldn't get a response from the AI at this moment.";
       if (currentLanguageMode === 'malay') {
          llmBotResponseText = "Maaf, saya tidak dapat mendapatkan respons daripada AI pada masa ini.";
+      } else if (currentLanguageMode === 'bilingual') {
+        llmBotResponseText = "I'm sorry, I couldn't get a response from the AI at this moment. / Maaf, saya tidak dapat mendapatkan respons daripada AI pada masa ini.";
       }
-      // Removed the 'bilingual' fallback message as per new requirement: only one language at a time
+
 
       if (result.candidates && result.candidates.length > 0 &&
           result.candidates[0].content && result.candidates[0].content.parts &&
@@ -810,18 +813,19 @@ Your Answer:`;
         llmBotResponseText = result.candidates[0].content.parts[0].text;
       }
 
-      setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: llmBotResponseText }]);
+      setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: llmBotResponseText, timestamp: new Date().toISOString() }]);
 
     } catch (error) {
       console.error("Error fetching AI response:", error);
       let errorMessage = `Sorry, there was an error processing your request: ${error.message}`;
       if (currentLanguageMode === 'malay') {
         errorMessage = `Maaf, terdapat ralat semasa memproses permintaan anda: ${error.message}`;
+      } else if (currentLanguageMode === 'bilingual') {
+        errorMessage = `Sorry, there was an error processing your request: ${error.message} / Maaf, terdapat ralat semasa memproses permintaan anda: ${error.message}`;
       }
-      // Removed the 'bilingual' error message as per new requirement: only one language at a time
       setMessages((prevMessages) => [
         ...prevMessages,
-        { sender: 'bot', text: errorMessage }
+        { sender: 'bot', text: errorMessage, timestamp: new Date().toISOString() }
       ]);
     } finally {
       setIsTyping(false);
@@ -835,7 +839,7 @@ Your Answer:`;
         recognitionRef.current.stop(); // Stop listening
         setIsListening(false);
         console.log("Voice input stopped by user.");
-        // When stopped by user, send the current input as a message
+        // When stopped by user, send the current input as a message if there's text
         if (input.trim() !== '') {
           handleSendMessage(null, input.trim());
         }
@@ -849,7 +853,7 @@ Your Answer:`;
     } else {
       setMessages((prevMessages) => [
         ...prevMessages,
-        { sender: 'bot', text: "Voice input is not supported in your browser." }
+        { sender: 'bot', text: "Voice input is not supported in your browser.", timestamp: new Date().toISOString() }
       ]);
     }
   };
@@ -864,19 +868,17 @@ Your Answer:`;
     setVoiceLang(prevLang => {
       const newLang = prevLang === 'en-US' ? 'ms-MY' : 'en-US';
       // Set languagePreference based on the new voice input language
-      // If newLang is Malay, set preference to 'malay' (single language)
-      // If newLang is English, set preference to 'english' (single language)
-      const newPref = newLang === 'ms-MY' ? 'malay' : 'english'; // Changed to 'malay'
+      const newPref = newLang === 'ms-MY' ? 'malay' : 'english'; // Default to English if not Malay
       setLanguagePreference(newPref); // Update overall language preference
 
       // Add a system message to the chat confirming the language change
       const confirmationMessage = newLang === 'ms-MY'
-        ? "Baik, saya akan menjawab dalam bahasa Melayu mulai sekarang." // Changed to single language
-        : "Okay, saya akan menjawab dalam bahasa Inggeris mulai sekarang.";
+        ? "Baik, saya akan menjawab dalam bahasa Melayu mulai sekarang."
+        : "Okay, I will respond in English from now on."; // Changed to single language confirmation
 
       setMessages((prevMessages) => [
         ...prevMessages,
-        { sender: 'bot', text: confirmationMessage }
+        { sender: 'bot', text: confirmationMessage, timestamp: new Date().toISOString() }
       ]);
 
       console.log(`Voice input language toggled to ${newLang === 'en-US' ? 'English' : 'Malay'}`);
@@ -902,11 +904,43 @@ Your Answer:`;
       if (auth) {
         await signOut(auth);
         setMessages([]); // Clear messages on logout
+        localStorage.removeItem('chatMessages'); // Clear local storage on logout
+        localStorage.removeItem('userQueries'); // Clear stored user queries on logout
       }
     } catch (error) {
       console.error("Logout error:", error);
     }
   };
+
+  // Function to export queries to a .txt file
+  const exportQueriesToTxt = () => {
+    const storedQueries = JSON.parse(localStorage.getItem('userQueries')) || [];
+    if (storedQueries.length === 0) {
+      alert("No queries to export!");
+      return;
+    }
+
+    let fileContent = "UNIMAP Chatbot User Queries Log\n\n";
+    storedQueries.forEach((record, index) => {
+      fileContent += `Query ${index + 1}:\n`;
+      fileContent += `  User ID: ${record.userId}\n`;
+      fileContent += `  Timestamp: ${record.timestamp}\n`;
+      fileContent += `  Query Text: ${record.queryText}\n`;
+      fileContent += `---\n`;
+    });
+
+    const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'unimap_user_queries.txt';
+    document.body.appendChild(link); // Append to body is necessary for Firefox
+    link.click(); // Programmatically click the link to trigger download
+    document.body.removeChild(link); // Clean up the link element
+    URL.revokeObjectURL(url); // Release the object URL
+    alert("Queries exported successfully!");
+  };
+
 
   if (!isAuthReady) { // Render loading state until auth is ready
     return (
@@ -973,6 +1007,14 @@ Your Answer:`;
               className="ml-4 px-3 py-1 bg-red-500 text-white rounded-md hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition duration-200"
             >
               Logout
+            </button>
+            {/* NEW: Export Queries Button */}
+            <button
+              onClick={exportQueriesToTxt}
+              className="ml-4 px-3 py-1 bg-green-500 text-white rounded-md hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition duration-200"
+              title="Export all stored user queries to a text file"
+            >
+              Export Queries to .txt
             </button>
           </div>
         )}
