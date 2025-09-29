@@ -1,1134 +1,1427 @@
-/* global __initial_auth_token, __app_id, __firebase_config */ // Declare global variables for ESLint
+import React, { useState, useRef, useEffect } from 'react';
+import { LayoutDashboard, FileText, UserCheck, Users, Settings, LogOut, Menu, X, User, Clock, CheckCircle, Lock, AlertTriangle, KeyRound, Plus, Trash2, BookOpen, UserPlus } from 'lucide-react';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { initializeApp } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, signInAnonymously, signInWithCustomToken } from 'firebase/auth'; // Added signInWithCustomToken
+// Mock database for users (accessible globally within App)
+const initialMockUsers = [
+    { id: 1, name: 'Alice Smith', username: 'asmith', email: 'alice.s@uni.edu', password: 'password123', role: 'Student' },
+    { id: 2, name: 'Dr. Zaini', username: 'zaini', email: 'zaini.d@uni.edu', password: 'securepass', role: 'Supervisor' },
+    { id: 3, name: 'Ben Lee', username: 'blee', email: 'ben.l@uni.edu', password: 'benpass', role: 'Student' },
+    { id: 4, name: 'Prof. Azman', username: 'azman', email: 'azman.p@uni.edu', password: 'profpass', role: 'Supervisor' },
+    // Adding another Supervisor to act as an available examiner pool
+    { id: 5, name: 'Dr. Chan', username: 'chan', email: 'chan.d@uni.edu', password: 'chanpass', role: 'Supervisor' },
+];
 
-// The UNIMAP knowledge base data, including Malay translations for patterns and responses.
-const uniselData = {
-  "intents": [
-    {
-      "section": "General Greetings",
-      "intents": [
-        {
-          "tag": "greeting",
-          "patterns": ["hi", "hello", "hey", "greetings", "good morning", "good afternoon", "good evening", "hai", "selamat pagi", "selamat tengah hari", "selamat petang", "apa khabar"],
-          "responses": ["Hello! How can I assist you with UNIMAP today?", "Hi there! What can I help you with regarding UNIMAP?", "Greetings! How may I help you learn about UNIMAP?"],
-          "responses_malay": ["Hai! Bagaimana saya boleh membantu anda dengan UNIMAP hari ini?", "Hai! Apa yang boleh saya bantu anda tentang UNIMAP?", "Salam sejahtera! Bagaimana saya boleh bantu anda mengetahui tentang UNIMAP?"],
-          "metadata": {}
-        }
-      ]
+
+
+// Mock database for projects/title assignments (updated to include Examiner fields)
+const initialMockProjects = [
+    { 
+        id: 1, 
+        title: 'Optimizing Neural Network Training', 
+        studentId: 1, 
+        studentName: 'Alice Smith', 
+        studentEmail: 'alice.s@uni.edu', 
+        supervisorId: 2, 
+        supervisorName: 'Dr. Zaini', 
+        supervisorEmail: 'zaini.d@uni.edu', 
+        examinerId: null,
+        examinerName: null,
+        examinerEmail: null,
+        progressReportFile: null,
+        logbookReportFile: null,
+        progressReportSubmitted: false, // <-- add this
+        logbookReportSubmitted: false,  // <-- add this
     },
-    {
-      "section": "Language Control",
-      "intents": [
-        {
-          "tag": "set_language_english",
-          "patterns": ["english please", "respond in english", "only english", "switch to english", "english"],
-          "responses": ["Okay, I will respond in English from now on."],
-          "responses_malay": ["Baik, saya akan menjawab dalam bahasa Inggeris mulai sekarang."],
-          "metadata": { "language_mode": "english" }
-        },
-        {
-          "tag": "set_language_malay",
-          "patterns": ["malay please", "respond in malay", "only malay", "switch to malay", "malay", "bahasa melayu", "dalam bahasa melayu"],
-          "responses": ["Baik, saya akan menjawab dalam bahasa Melayu mulai sekarang."],
-          "responses_malay": ["Baik, saya akan menjawab dalam bahasa Melayu mulai sekarang."],
-          "metadata": { "language_mode": "malay" }
-        },
-        {
-          "tag": "set_language_bilingual",
-          "patterns": ["bilingual please", "respond in both languages", "english and malay", "dwibahasa", "dalam dua bahasa", "bi-langual"],
-          "responses": ["Okay, I will respond in both English and Malay from now on. / Baik, saya akan menjawab dalam bahasa Inggeris dan Melayu mulai sekarang."],
-          "responses_malay": ["Baik, saya akan menjawab dalam bahasa Inggeris dan Melayu mulai sekarang. / Okay, I will respond in both English and Malay from now on."],
-          "metadata": { "language_mode": "bilingual" }
-        }
-      ]
+    { 
+        id: 2, 
+        title: 'IoT-based Smart Farming System', 
+        studentId: 3, 
+        studentName: 'Ben Lee', 
+        studentEmail: 'ben.l@uni.edu', 
+        supervisorId: 4, 
+        supervisorName: 'Prof. Azman', 
+        supervisorEmail: 'azman.p@uni.edu', 
+        examinerId: null, 
+        examinerName: null, 
+        examinerEmail: null,
+        progressReportFile: null,
+        logbookReportFile: null,
+        progressReportSubmitted: false, // <-- add this
+        logbookReportSubmitted: false,  // <-- add this
     },
-    {
-      "section": "About UNIMAP",
-      "intents": [
-        {
-          "tag": "about_unisel_overview",
-          "patterns": ["about UNIMAP", "who is UNIMAP", "UNIMAP history", "background of UNIMAP", "tentang UNIMAP", "siapa UNIMAP", "sejarah UNIMAP",
-"latar belakang UNIMAP"],
-          "responses": ["Universiti Malaysia Perlis (UNIMAP) was established on 25th May 2002. It is Malaysia's 17th public university and the first to be established in Perlis. UNIMAP focuses on engineering and technology, aiming to produce highly skilled engineers and technologists."],
-          "responses_malay": ["Universiti Malaysia Perlis (UNIMAP) ditubuhkan pada 25 Mei 2002. Ia merupakan universiti awam ke-17 di Malaysia dan yang pertama ditubuhkan di Perlis. UNIMAP memberi tumpuan kepada bidang kejuruteraan dan teknologi, bertujuan untuk melahirkan jurutera dan teknologis berkemahiran tinggi."],
-          "metadata": {
-            "established_date": "25th May 2002",
-            "campuses": ["Main Campus (Pauh Putra)", "City Campus (Kangar)"],
-            "special_status": "Malaysia's 17th public university, first in Perlis"
-          }
-        },
-        {
-          "tag": "about_us_sections",
-          "patterns": ["about us sections", "what's in about us", "bahagian tentang kami", "apa ada dalam tentang kami"],
-          "responses": ["Under 'About Us', you can find information on 'VISION & MISSION', 'MANAGEMENT', and 'WORDS FROM VICE-CHANCELLOR'."],
-          "responses_malay": ["Di bawah 'Tentang Kami', anda boleh mendapatkan maklumat mengenai 'VISI & MISI', 'PENGURUSAN', dan 'KATA-KATA DARI NAIB CANSELOR'."],
-          "metadata": {}
-        },
-        {
-          "tag": "why_choose_unisel",
-          "patterns": ["why choose UNIMAP", "benefits of UNIMAP", "advantages UNIMAP", "reason to study UNIMAP", "kenapa pilih UNIMAP", "kelebihan UNIMAP", "faedah UNIMAP", "sebab belajar di UNIMAP"],
-          "responses": ["Reasons to choose UNIMAP:"],
-          "responses_malay": ["Sebab-sebab memilih UNIMAP:"],
-          "metadata": {
-            "advantages": [
-              "Focus on engineering and technology / Tumpuan kepada kejuruteraan dan teknologi",
-              "Industry-relevant programs / Program yang relevan dengan industri",
-              "Conducive learning environment / Persekitaran pembelajaran yang kondusif",
-              "Modern facilities and labs / Kemudahan dan makmal moden",
-              "Experienced academicians / Ahli akademik berpengalaman",
-              "High quality programmes recognised by the MQA / Program berkualiti tinggi yang diiktiraf oleh MQA"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "section": "Contact Information",
-      "intents": [
-        {
-          "tag": "contact_phone",
-          "patterns": ["phone number", "contact number", "call UNIMAP", "UNIMAP phone", "nombor telefon", "nombor hubungan", "hubungi UNIMAP", "telefon UNIMAP"],
-          "responses": ["You can contact UNIMAP by phone at +604 988 5000."],
-          "responses_malay": ["Anda boleh menghubungi UNIMAP melalui telefon di +604 988 5000."],
-          "metadata": {}
-        },
-        {
-          "tag": "contact_email_admission",
-          "patterns": ["admission email", "email for admission", "apply email", "emel kemasukan", "emel untuk kemasukan", "emel permohonan"],
-          "responses": ["For admissions inquiries, you can email admission@unimap.edu.my."],
-          "responses_malay": ["Untuk pertanyaan kemasukan, anda boleh menghantar emel ke admission@unimap.edu.my."],
-          "metadata": {}
-        },
-        {
-          "tag": "contact_whatsapp",
-          "patterns": ["whatsapp", "chat", "message UNIMAP", "mesej UNIMAP", "berbual", "whatsapp UNIMAP"],
-          "responses": ["You can initiate a WhatsApp chat with UNIMAP via the 'WhatsApp Us Now' link on their website."],
-          "responses_malay": ["Anda boleh memulakan sembang WhatsApp dengan UNIMAP melalui pautan 'WhatsApp Kami Sekarang' di laman web mereka."],
-          "metadata": {}
-        }
-      ]
-    },
-    {
-      "section": "Vision & Mission",
-      "intents": [
-        {
-          "tag": "unisel_vision",
-          "patterns": ["UNIMAP vision", "university vision", "what is UNIMAP's vision", "visi UNIMAP", "visi universiti", "apa visi UNIMAP"],
-          "responses": ["UNIMAP's Vision is: To be an internationally competitive university that produces human capital excellence and contributes to the nation's development."],
-          "responses_malay": ["Visi UNIMAP adalah: Menjadi universiti bertaraf antarabangsa yang melahirkan modal insan cemerlang dan menyumbang kepada pembangunan negara."],
-          "metadata": {}
-        },
-        {
-          "tag": "unisel_mission",
-          "patterns": ["UNIMAP mission", "university mission", "what is UNIMAP's mission", "UNIMAP's commitment", "misi UNIMAP", "misi universiti", "apa misi UNIMAP", "komitmen UNIMAP"],
-          "responses": ["UNIMAP's Mission is: To provide quality education and conduct impactful research in engineering and technology for the benefit of society."],
-          "responses_malay": ["Misi UNIMAP adalah: Menyediakan pendidikan berkualiti dan menjalankan penyelidikan berimpak dalam bidang kejuruteraan dan teknologi demi manfaat masyarakat."],
-          "metadata": {}
-        }
-      ]
-    },
-    {
-      "section": "Management",
-      "intents": [
-        {
-          "tag": "management_overview",
-          "patterns": ["UNIMAP management", "leadership UNIMAP", "who runs UNIMAP", "management structure", "pengurusan UNIMAP", "kepimpinan UNIMAP", "siapa yang mengurus UNIMAP", "struktur pengurusan"],
-          "responses": ["UNIMAP's management comprises several key bodies including the Chancellery, Board of Directors, Executive, Senate, and Management Committee."],
-          "responses_malay": ["Pengurusan UNIMAP terdiri daripada beberapa badan utama termasuk Canselori, Lembaga Pengarah, Eksekutif, Senat, dan Jawatankuasa Pengurusan."],
-          "metadata": {
-            "management_teams": [
-              "Chancellery / Canselori",
-              "Board of Directors / Lembaga Pengarah",
-              "Executive / Eksekutif",
-              "Senate / Senat",
-              "Management Committee / Jawatankuasa Pengurusan"
-            ]
-          }
-        },
-        {
-          "tag": "chancellery_info",
-          "patterns": ["chancellor UNIMAP", "pro chancellor UNIMAP", "chancellery members", "canselor UNIMAP", "pro canselor UNIMAP", "ahli canselori", "siapakah canselor"],
-          "responses": ["UNIMAP Chancellery members:"],
-          "responses_malay": ["Ahli-ahli Canselori UNIMAP:"],
-          "metadata": {
-            "members": [
-              {
-                "title": "CHANCELLOR",
-                "name": "Duli Yang Maha Mulia Raja Muda Perlis Tuanku Syed Faizuddin Putra Ibni Tuanku Syed Sirajuddin Jamalullail"
-              },
-              {
-                "title": "PRO CHANCELLOR",
-                "name": "Y.Bhg. Dato' Sri Haji Azizan bin Haji Abdul Rahman"
-              }
-            ]
-          }
-        },
-        {
-          "tag": "president_message",
-          "patterns": ["vice-chancellor's message", "message from vice-chancellor", "UNIMAP vice-chancellor statement", "mesej naib canselor", "kata-kata dari naib canselor", "kenyataan naib canselor UNIMAP"],
-          "responses": ["Message from the Vice-Chancellor: \"UNIMAP is committed to providing a holistic education that prepares students for the challenges of the future...\""],
-          "responses_malay": ["Mesej daripada Naib Canselor: \"UNIMAP komited untuk menyediakan pendidikan holistik yang mempersiapkan pelajar menghadapi cabaran masa depan...\""],
-          "metadata": {
-            "speaker": "Prof. Ts. Dr. Zaliman bin Sauli",
-            "position": "Vice-Chancellor / Naib Canselor"
-          }
-        }
-      ]
-    },
-    {
-      "section": "Faculties",
-      "intents": [
-        {
-          "tag": "faculties_overview",
-          "patterns": ["list of faculties", "UNIMAP faculties", "what faculties does UNIMAP have", "senarai fakulti", "fakulti UNIMAP", "apa fakulti yang ada di UNIMAP"],
-          "responses": ["UNIMAP offers these faculties:"],
-          "responses_malay": ["UNIMAP menawarkan fakulti-fakulti berikut:"],
-          "metadata": {
-            "faculties": [
-              {
-                "name": "Faculty of Electronic Engineering Technology (FTKEN) / Fakulti Teknologi Kejuruteraan Elektronik (FTKEN)",
-                "link": "https://ftken.unimap.edu.my/",
-                "description": "Focuses on electronic engineering technology programs"
-              },
-              {
-                "name": "Faculty of Electrical Engineering Technology (FTKEE) / Fakulti Teknologi Kejuruteraan Elektrik (FTKEE)",
-                "link": "https://ftkee.unimap.edu.my/",
-                "description": "Offers programs in electrical engineering technology"
-              },
-              {
-                "name": "Faculty of Mechanical Engineering Technology (FTKEM) / Fakulti Teknologi Kejuruteraan Mekanikal (FTKEM)",
-                "link": "https://ftkem.unimap.edu.my/",
-                "description": "Specializes in mechanical engineering technology programs"
-              },
-              {
-                "name": "Faculty of Civil Engineering Technology (FTKAC) / Fakulti Teknologi Kejuruteraan Awam (FTKAC)",
-                "link": "https://ftkac.unimap.edu.my/",
-                "description": "Provides civil engineering technology programs"
-              },
-              {
-                "name": "Faculty of Chemical Engineering Technology (FTKK) / Fakulti Teknologi Kejuruteraan Kimia (FTKK)",
-                "link": "https://ftkk.unimap.edu.my/",
-                "description": "Offers chemical engineering technology programs"
-              },
-              {
-                "name": "Faculty of Bioresources and Food Industry (FIMT) / Fakulti Industri Makanan dan Teknologi Bio-Sumber (FIMT)",
-                "link": "https://fimt.unimap.edu.my/",
-                "description": "Focuses on bioresources and food industry technologies"
-              },
-              {
-                "name": "Faculty of Business and Communication (FBK) / Fakulti Perniagaan dan Komunikasi (FBK)",
-                "link": "https://fbk.unimap.edu.my/",
-                "description": "Provides programs in business and communication"
-              },
-              {
-                "name": "Centre for Graduate Studies (CGS) / Pusat Pengajian Siswazah (CGS)",
-                "link": "https://cgs.unimap.edu.my/",
-                "description": "Handles postgraduate studies and research programs"
-              }
-            ]
-          }
-        },
-        {
-          "tag": "fess_info", // Renamed to ftken_info for UNIMAP context
-          "patterns": ["about FTKEN", "Faculty of Electronic Engineering Technology", "FTKEN programs", "tentang FTKEN", "Fakulti Teknologi Kejuruteraan Elektronik", "program FTKEN"],
-          "responses": ["The Faculty of Electronic Engineering Technology (FTKEN) focuses on electronic engineering technology programs, preparing students for the industry."],
-          "responses_malay": ["Fakulti Teknologi Kejuruteraan Elektronik (FTKEN) memberi tumpuan kepada program teknologi kejuruteraan elektronik, mempersiapkan pelajar untuk industri."],
-          "metadata": {
-            "programs": {
-              "diploma": [
-                "Diploma in Electronic Engineering Technology / Diploma Teknologi Kejuruteraan Elektronik"
-              ],
-              "bachelor": [
-                "Bachelor of Electronic Engineering Technology (Hons) / Sarjana Muda Teknologi Kejuruteraan Elektronik (Kepujian)"
-              ],
-              "foundation": [
-                "Foundation in Engineering Technology / Asasi Teknologi Kejuruteraan"
-              ]
-            },
-            "employment_rate": "High graduate employment",
-            "link": "https://ftken.unimap.edu.my/"
-          }
-        }
-      ]
-    },
-    {
-      "section": "Programmes",
-      "intents": [
-        {
-          "tag": "foundation_programmes",
-          "patterns": ["foundation programs", "UNIMAP foundation", "program asasi", "asasi UNIMAP"],
-          "responses": ["UNIMAP offers various foundation programmes, primarily in engineering and technology fields."],
-          "responses_malay": ["UNIMAP menawarkan pelbagai program asasi, terutamanya dalam bidang kejuruteraan dan teknologi."],
-          "metadata": {
-            "programs": [
-              "Foundation in Engineering Technology / Asasi Teknologi Kejuruteraan",
-              "Foundation in Science / Asasi Sains"
-            ],
-            "apply_link": "https://apply.unimap.edu.my/"
-          }
-        },
-        {
-          "tag": "diploma_programmes",
-          "patterns": ["diploma programs", "UNIMAP diplomas", "program diploma", "diploma UNIMAP"],
-          "responses": ["UNIMAP offers diploma programmes across its engineering and technology faculties. Some examples:"],
-          "responses_malay": ["UNIMAP menawarkan program diploma di semua fakulti kejuruteraan dan teknologinya. Beberapa contoh:"],
-          "metadata": {
-            "sample_programs": [
-              {
-                "faculty": "FTKEN",
-                "programs": [
-                  "Diploma in Electronic Engineering Technology / Diploma Teknologi Kejuruteraan Elektronik"
-                ]
-              },
-              {
-                "faculty": "FTKEE",
-                "programs": [
-                  "Diploma in Electrical Engineering Technology / Diploma Teknologi Kejuruteraan Elektrik"
-                ]
-              }
-            ],
-            "apply_link": "https://apply.unimap.edu.my/"
-          }
-        },
-        {
-          "tag": "degree_programmes",
-          "patterns": ["bachelor degrees", "undergraduate programs", "ijazah sarjana muda", "program sarjana muda"],
-          "responses": ["UNIMAP offers bachelor's degree programmes with a strong focus on engineering and technology, including:"],
-          "responses_malay": ["UNIMAP menawarkan program ijazah sarjana muda dengan tumpuan kuat pada kejuruteraan dan teknologi, termasuk:"],
-          "metadata": {
-            "sample_programs": [
-              {
-                "faculty": "FTKEM",
-                "programs": [
-                  "Bachelor of Mechanical Engineering Technology (Hons) / Sarjana Muda Teknologi Kejuruteraan Mekanikal (Kepujian)"
-                ]
-              },
-              {
-                "faculty": "FTKAC",
-                "programs": [
-                  "Bachelor of Civil Engineering Technology (Hons) / Sarjana Muda Teknologi Kejuruteraan Awam (Kepujian)"
-                ]
-              }
-            ],
-            "apply_link": "https://apply.unimap.edu.my/"
-          }
-        },
-        {
-          "tag": "postgraduate_programmes",
-          "patterns": ["master programs", "phd programs", "postgraduate studies", "program sarjana", "program phd", "pengajian pascasiswazah"],
-          "responses": ["UNIMAP offers these postgraduate programmes, emphasizing advanced research in engineering and technology:"],
-          "responses_malay": ["UNIMAP menawarkan program pascasiswazah ini, menekankan penyelidikan lanjutan dalam kejuruteraan dan teknologi:"],
-          "metadata": {
-            "masters": [
-              "Master of Engineering Technology / Sarjana Teknologi Kejuruteraan",
-              "Master of Science (by Research) / Sarjana Sains (secara Penyelidikan)"
-            ],
-            "phd": [
-              "Doctor of Philosophy in Computing / Doktor Falsafah dalam Pengkomputeran",
-              "Doctor of Philosophy in Engineering / Doktor Falsafah dalam Kejuruteraan",
-              "Doctor of Philosophy in Technology / Doktor Falsafah dalam Teknologi"
-            ],
-            "apply_link": "https://apply.unimap.edu.my/"
-          }
-        }
-      ]
-    },
-    {
-      "section": "International Students",
-      "intents": [
-        {
-          "tag": "international_student_info",
-          "patterns": ["international student admission", "studying at UNIMAP as international student", "kemasukan pelajar antarabangsa", "belajar di UNIMAP sebagai pelajar antarabangsa"],
-          "responses": ["International students can find admission information and guidebooks at these links:"],
-          "responses_malay": ["Pelajar antarabangsa boleh mendapatkan maklumat kemasukan dan buku panduan di pautan ini:"],
-          "metadata": {
-            "links": {
-              "admission": "https://www.unimap.edu.my/index.php/en/international-students/admission",
-              "guidebook": "https://www.unimap.edu.my/index.php/en/international-students/guidebook",
-              "visa_info": "https://www.unimap.edu.my/index.php/en/international-students/visa-pass"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "section": "Facilities",
-      "intents": [
-        {
-          "tag": "campus_facilities",
-          "patterns": ["UNIMAP facilities", "campus amenities", "kemudahan UNIMAP", "kemudahan kampus"],
-          "responses": ["UNIMAP campuses offer these facilities:"],
-          "responses_malay": ["Kampus UNIMAP menawarkan kemudahan ini:"],
-          "metadata": {
-            "facilities": [
-              "Libraries / Perpustakaan",
-              "Computer labs / Makmal komputer",
-              "Cafeterias / Kafeteria",
-              "Auditoriums / Auditorium",
-              "Student lounges / Ruang rehat pelajar",
-              "Sports facilities / Kemudahan sukan",
-              "On-campus accommodation / Penginapan di kampus"
-            ],
-            "campuses": [
-              {
-                "name": "Pauh Putra",
-                "location": "Perlis",
-                "type": "Main Campus"
-              },
-              {
-                "name": "Kangar",
-                "location": "Perlis",
-                "type": "City Campus"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "section": "Application",
-      "intents": [
-        {
-          "tag": "apply_info",
-          "patterns": ["how to apply", "application process", "cara memohon", "proses permohonan"],
-          "responses": ["You can apply to UNIMAP programs through the online portal:"],
-          "responses_malay": ["Anda boleh memohon program UNIMAP melalui portal dalam talian:"],
-          "metadata": {
-            "apply_link": "https://apply.unimap.edu.my/",
-            "contact_email": "admission@unimap.edu.my",
-            "contact_phone": "+604 988 5000"
-          }
-        }
-      ]
-    }
-  ],
-  "metadata": {
-    "university_name": "Universiti Malaysia Perlis (UNIMAP)",
-    "established": "2002",
-    "campuses": [
-      {
-        "name": "Pauh Putra",
-        "location": "Perlis",
-        "type": "Main Campus"
-      },
-      {
-        "name": "Kangar",
-        "location": "Perlis",
-        "type": "City Campus"
-      }
-    ],
-    "contact": {
-      "phone": "+604 988 5000",
-      "email": "admission@unimap.edu.my",
-      "website": "https://www.unimap.edu.my"
-    },
-    "unique_facts": [
-      "Malaysia's 17th public university / universiti awam ke-17 Malaysia",
-      "First public university in Perlis / universiti awam pertama di Perlis",
-      "Strong focus on engineering and technology / Tumpuan kuat pada kejuruteraan dan teknologi"
-    ]
-  }
-};
+];
 
-// Helper function to extract single-language content from bilingual strings
-const getSingleLanguageContent = (text, languageMode) => {
-  if (typeof text !== 'string') return text; // Return as is if not a string
-
-  const parts = text.split(' / ');
-  if (parts.length === 2) {
-    if (languageMode === 'english') {
-      return parts[0].trim();
-    } else if (languageMode === 'malay') {
-      return parts[1].trim();
-    }
-  }
-  return text; // Return original if no split or unknown language mode
-};
-
-// Helper function to format the entire JSON data into a readable string for the LLM context
-const formatEntireDataForLlm = (uniselData, languageMode) => {
-  let formattedStr = "";
-
-  // Add general metadata - filter bilingual parts
-  formattedStr += `University Name: ${getSingleLanguageContent(uniselData.metadata.university_name, languageMode)}\n`;
-  formattedStr += `Established: ${uniselData.metadata.established}\n`;
-  formattedStr += "Campuses:\n";
-  for (const campus of uniselData.metadata.campuses) {
-    formattedStr += `- ${getSingleLanguageContent(campus.name, languageMode)} (${getSingleLanguageContent(campus.type, languageMode)}, ${getSingleLanguageContent(campus.location, languageMode)})\n`;
-  }
-  formattedStr += `Contact Phone: ${uniselData.metadata.contact.phone}\n`;
-  formattedStr += `Contact Email: ${uniselData.metadata.contact.email}\n`;
-  formattedStr += `Website: ${uniselData.metadata.website}\n`;
-  formattedStr += `Unique Facts: ${uniselData.metadata.unique_facts.map(fact => getSingleLanguageContent(fact, languageMode)).join('; ')}\n\n`;
-
-  // Iterate through each section and its intents
-  for (const sectionObj of uniselData.intents) {
-    formattedStr += `--- Section: ${getSingleLanguageContent(sectionObj.section, languageMode)} ---\n`;
-    for (const intentObj of sectionObj.intents) {
-      formattedStr += `Tag: ${intentObj.tag}\n`; // Tag remains constant
-
-      // Patterns are for intent recognition, not for LLM output, so keep them as is or filter if needed
-      if (intentObj.patterns) {
-        formattedStr += `  Keywords/Phrases: ${intentObj.patterns.join(', ')}\n`;
-      }
-
-      // Use only the relevant language responses
-      if (languageMode === 'english' && intentObj.responses) {
-        formattedStr += `  Responses: ${intentObj.responses.join('; ')}\n`;
-      } else if (languageMode === 'malay' && intentObj.responses_malay) {
-        formattedStr += `  Responses: ${intentObj.responses_malay.join('; ')}\n`;
-      } else if (languageMode === 'bilingual' && intentObj.responses && intentObj.responses_malay) {
-          formattedStr += `  Responses (EN): ${intentObj.responses.join('; ')}\n`;
-          formattedStr += `  Responses (MY): ${intentObj.responses_malay.join('; ')}\n`;
-      }
-
-
-      if (intentObj.metadata) {
-        formattedStr += "  Details:\n";
-        for (const key in intentObj.metadata) {
-          const value = intentObj.metadata[key];
-          if (Array.isArray(value)) {
-            if (value.every(item => typeof item === 'object' && item !== null)) {
-              const formattedListItems = [];
-              if (intentObj.tag === 'faculties_overview') {
-                for (const item of value) {
-                  formattedListItems.push(`    - ${getSingleLanguageContent(item.name, languageMode)}: ${getSingleLanguageContent(item.description, languageMode)}`);
-                }
-              } else if (intentObj.tag === 'chancellery_info') {
-                for (const item of value) {
-                  formattedListItems.push(`    - ${getSingleLanguageContent(item.title, languageMode)}: ${getSingleLanguageContent(item.name, languageMode)}`);
-                }
-              } else if (['diploma_programmes', 'degree_programmes', 'postgraduate_programmes', 'foundation_programmes'].includes(intentObj.tag)) { // Added all program types
-                for (const item of value) {
-                  const facultyName = getSingleLanguageContent(item.faculty, languageMode) || 'N/A';
-                  const programsList = (item.programs || []).map(p => getSingleLanguageContent(p, languageMode)).join(', ');
-                  formattedListItems.push(`    ${facultyName}: ${programsList}`);
-                }
-              } else if (intentObj.tag === 'management_overview') { // Handle management_teams specifically
-                 for (const item of value) {
-                    formattedListItems.push(`    - ${getSingleLanguageContent(item, languageMode)}`);
-                 }
-              } else { // generic list of objects
-                for (const item of value) {
-                  formattedListItems.push(`    - ${JSON.stringify(item)}`);
-                }
-              }
-              formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}:\n` + formattedListItems.join("\n") + "\n";
-            } else { // list of strings (e.g., advantages, simple program lists)
-              formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${value.map(s => getSingleLanguageContent(s, languageMode)).join(', ')}\n`;
-            }
-          } else if (typeof value === 'object' && value !== null) {
-            if (key === 'programs' && intentObj.tag === 'fess_info') { // Specific for FESS info programs
-              for (const progType in value) {
-                formattedStr += `    ${progType.charAt(0).toUpperCase() + progType.slice(1)} Programs: ${value[progType].map(p => getSingleLanguageContent(p, languageMode)).join(', ')}\n`;
-              }
-            } else if (key === 'links' && intentObj.tag === 'international_student_info') {
-              for (const linkType in value) {
-                formattedStr += `    ${linkType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())} Link: ${value[linkType]}\n`;
-              }
-            } else { // generic object
-              formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${JSON.stringify(value)}\n`;
-            }
-          } else { // simple key-value
-            formattedStr += `    ${key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}: ${getSingleLanguageContent(value, languageMode)}\n`;
-          }
-        }
-      }
-      formattedStr += "\n"; // Blank line after each intent
-    }
-  }
-  return formattedStr.trim();
-};
-
-
-// Main React App component
 const App = () => {
-  const [messages, setMessages] = useState(() => {
-    // Load messages from localStorage on initial render
-    const savedMessages = localStorage.getItem('chatMessages');
-    return savedMessages ? JSON.parse(savedMessages) : [];
+  // Load login state from localStorage
+  const [isLoggedIn, setIsLoggedIn] = useState(() => {
+    return localStorage.getItem('isLoggedIn') === 'true';
   });
-  const [input, setInput] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
-  const [isListening, setIsListening] = useState(false); // State for voice input active
-  const [voiceLang, setVoiceLang] = useState('en-US'); // State for voice input language: 'en-US' or 'ms-MY'
-  const messagesEndRef = useRef(null);
-  const recognitionRef = useRef(null); // Ref for SpeechRecognition object
+  const [userRole, setUserRole] = useState(() => localStorage.getItem('userRole') || null);
+  const [currentUser, setCurrentUser] = useState(() => {
+    const user = localStorage.getItem('currentUser');
+    return user ? JSON.parse(user) : null;
+  });
+  // *** END: Added/Fixed User State Management ***
+  const [mockUsers, setMockUsers] = useState(initialMockUsers);
+//   const [mockProjects, setMockProjects] = useState(initialMockProjects);
 
-  // State to manage chatbot response language preference: 'english' (default), 'malay', or 'bilingual'
-  const [languagePreference, setLanguagePreference] = useState('english');
+  // Admin Credentials State (Used for the mock Admin Login and Password Change)
+  const [adminUsername, setAdminUsername] = useState('admin');
+  const [adminPassword, setAdminPassword] = useState('admin');
 
-  // Firebase states
-  const [user, setUser] = useState(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [auth, setAuth] = useState(null);
-  const [isAuthReady, setIsAuthReady] = useState(false); // New state for auth readiness
+  // UI State
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [activeMenu, setActiveMenu] = useState('Dashboard');
 
-  // Firebase Config (provided by user)
-  const firebaseConfig = {
-    apiKey: "AIzaSyCIiJAlG6M8ohCFqxXwSSW60l2ourIm5-Y",
-    authDomain: "school-car-8f60b.firebaseapp.com",
-    databaseURL: "https://school-car-8f60b-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "school-car-8f60b",
-    storageBucket: "school-car-8f60b.appspot.com",
-    messagingSenderId: "318759538145",
-    appId: "1:318759538145:web:dummyid" // This will be overridden by __app_id
-  };
 
+  const [mockProjects, setMockProjects] = useState(() => {
+  const saved = localStorage.getItem('mockProjects');
+  return saved ? JSON.parse(saved) : initialMockProjects;
+});
+
+
+useEffect(() => {
+  localStorage.setItem('mockProjects', JSON.stringify(mockProjects));
+}, [mockProjects]);
+
+
+  // Save login state to localStorage when it changes
   useEffect(() => {
-    // Initialize Firebase
-    const app = initializeApp(firebaseConfig);
-    const authInstance = getAuth(app);
-    setAuth(authInstance);
+    localStorage.setItem('isLoggedIn', isLoggedIn);
+    localStorage.setItem('userRole', userRole || '');
+    localStorage.setItem('currentUser', currentUser ? JSON.stringify(currentUser) : '');
+  }, [isLoggedIn, userRole, currentUser]);
 
-    // Sign in with custom token or anonymously
-    const initializeAuth = async () => {
-      try {
-        // Only attempt sign-in if no user is currently authenticated
-        if (!authInstance.currentUser) {
-          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-            await signInWithCustomToken(authInstance, __initial_auth_token);
-            console.log("Signed in with custom token.");
-          } else {
-            await signInAnonymously(authInstance);
-            console.log("Signed in anonymously.");
-          }
-        } else {
-          console.log("User already authenticated:", authInstance.currentUser.email || "Anonymous");
+
+  // MODIFIED: handleLogin now accepts the entire user object
+  const handleLogin = (user) => {
+    setIsLoggedIn(true);
+    setUserRole(user.role);
+    setCurrentUser(user);
+    // For non-Admin roles, redirect them to the first accessible menu item
+    if (user.role !== 'Admin') {
+        // Find the first menu item the user's role has access to
+        const firstMenuItem = allNavItems.find(item => !item.roles || item.roles.includes(user.role));
+        if (firstMenuItem) {
+            setActiveMenu(firstMenuItem.name);
         }
-      } catch (error) {
-        console.error("Firebase authentication error:", error);
-        setLoginError(`Authentication failed: ${error.message}`);
-      } finally {
-        setIsAuthReady(true); // Ensure auth readiness is set even if there's an error
-      }
-    };
-
-    initializeAuth();
-
-    // Set up auth state observer
-    const unsubscribe = onAuthStateChanged(authInstance, (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        console.log("User is logged in:", currentUser.email || "Anonymous");
-      } else {
-        console.log("User is logged out.");
-      }
-    });
-
-    return () => unsubscribe(); // Cleanup auth observer on unmount
-  }, []); // Empty dependency array means this runs once on mount
-
-  // Effect to save messages to localStorage whenever they change
-  useEffect(() => {
-    localStorage.setItem('chatMessages', JSON.stringify(messages));
-  }, [messages]);
-
-
-  // Define event handlers using useCallback at the top level
-  const handleResult = useCallback((event) => {
-    const transcript = event.results[event.results.length - 1][0].transcript;
-    setInput(transcript);
-  }, []); // No dependencies for handleResult as it only uses setInput
-
-  const handleEnd = useCallback(() => {
-    if (isListening) { // If it was actively listening and stopped unexpectedly
-      setIsListening(false);
-      console.log("Voice input ended unexpectedly or due to silence timeout.");
     }
-  }, [isListening]); // Depends on isListening to know if it was an unexpected stop
+  };
+  
+  const handleLogout = () => {
+    setIsLoggedIn(false);
+    setUserRole(null);
+    setCurrentUser(null); // Reset current user
+    setActiveMenu('Dashboard'); // Reset menu state on logout
+  };
 
-  const handleError = useCallback((event) => {
-    setIsListening(false);
-    console.error('Speech recognition error:', event.error);
-    let errorMessage = "Voice input error. Please try again or type your message.";
-    if (event.error === 'not-allowed') {
-      errorMessage = "Microphone access denied. Please allow microphone access in your browser settings to use voice input.";
-    } else if (event.error === 'no-speech') {
-      errorMessage = "No speech detected. Please try speaking louder or clearer.";
-    } else if (event.error === 'language-not-supported') {
-      errorMessage = `The requested language (${voiceLang === 'en-US' ? 'English' : 'Malay'}) might not be fully supported by your browser's voice recognition. Please try the other language or type your message.`;
-    }
+  // Helper function to update Admin credentials
+  const setAdminCredentials = (newUsername, newPassword) => {
+    setAdminUsername(newUsername);
+    setAdminPassword(newPassword);
+  };
 
-    setMessages((prevMessages) => {
-      const lastMessage = prevMessages[prevMessages.length - 1];
-      // Debounce error messages: only add if the last message isn't already a voice input error
-      if (lastMessage && lastMessage.sender === 'bot' && lastMessage.text.includes("Voice input error")) {
-        return prevMessages;
-      }
-      return [...prevMessages, { sender: 'bot', text: errorMessage }];
-    });
-  }, [voiceLang]); // Depends on voiceLang for the error message content
+  // All navigation items
+  // *** START MODIFIED CODE: Replaced generic 'Project Submission' with two specific report submissions ***
+  const allNavItems = [
+    { name: 'Dashboard', icon: LayoutDashboard, link: '#' },
+    { name: 'User Management', icon: Users, link: '#' }, 
+    { name: 'Project Assignment', icon: BookOpen, link: '#' }, 
+            { name: 'Submission Overview', icon: FileText, link: '#', roles: ['Admin'] },
 
+    { name: 'Examiner Assignment', icon: UserPlus, link: '#' },
+        // { name: 'Submission Overview', icon: FileText, link: '#', roles: ['Admin'] },
 
-  // Effect for scrolling messages and SpeechRecognition setup
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // NEW ITEMS BASED ON USER REQUEST:
+    { name: 'Progress Report Submission', icon: FileText, link: '#', roles: ['Student', 'Supervisor'] }, 
+    { name: 'Logbook Report Submission', icon: FileText, link: '#', roles: ['Student', 'Supervisor'] }, 
+    { name: 'Supervisor Panel', icon: UserCheck, link: '#', roles: ['Supervisor'] }, 
+    { name: 'Settings', icon: Settings, link: '#' },
+  ];
+  // *** END MODIFIED CODE ***
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const toggleSidebar = () => {
+    setIsSidebarOpen(!isSidebarOpen);
+  };
 
-    if (!SpeechRecognition) {
-      console.warn("Web Speech API is not supported in this browser.");
-      setMessages((prevMessages) => [
-        ...prevMessages,
-        { sender: 'bot', text: "Voice input is not supported in your browser." }
-      ]);
-      return; // Exit if not supported
-    }
-
-    // Initialize recognition object only once
-    if (!recognitionRef.current) {
-      recognitionRef.current = new SpeechRecognition();
-      recognitionRef.current.continuous = true;
-      recognitionRef.current.interimResults = true;
-    }
-
-    const recognition = recognitionRef.current;
-
-    // Attach event listeners
-    recognition.onresult = handleResult;
-    recognition.onend = handleEnd;
-    recognition.onerror = handleError;
-    recognition.lang = voiceLang; // Update language if voiceLang state changes
-
-    // Cleanup function
-    return () => {
-      // Detach listeners to prevent memory leaks if component unmounts
-      recognition.onresult = null;
-      recognition.onend = null;
-      recognition.onerror = null;
-    };
-  }, [voiceLang, isListening, handleResult, handleEnd, handleError]); // Added memoized callbacks to dependencies
-
-
-  const handleSendMessage = async (event, voiceInputText = null) => {
-    if (event) event.preventDefault();
-
-    const userMessageText = voiceInputText !== null ? voiceInputText : input.trim();
-    if (userMessageText === '') return;
-
-    const userMessage = { sender: 'user', text: userMessageText, timestamp: new Date().toISOString() };
-    setMessages((prevMessages) => [...prevMessages, userMessage]); // Add user message to state
-    setInput(''); // Clear input after sending message
-    setIsTyping(true);
-
-
-    // --- Store user query in localStorage ---
-    const storedQueries = JSON.parse(localStorage.getItem('userQueries')) || [];
-    const newQueryRecord = {
-      userId: user ? user.uid : 'anonymous', // Use Firebase UID or 'anonymous'
-      queryText: userMessageText,
-      timestamp: new Date().toISOString(),
-    };
-    storedQueries.push(newQueryRecord);
-    localStorage.setItem('userQueries', JSON.stringify(storedQueries));
-    console.log('Query stored in localStorage:', newQueryRecord);
-    // --- END Store user query in localStorage ---
-
-
-    let currentLanguageMode = languagePreference;
-    let botResponseText = '';
-
-    const lowerText = userMessageText.toLowerCase();
-
-    // First, check for language control intents
-    const languageControlSection = uniselData.intents.find(section => section.section === "Language Control");
-    if (languageControlSection) {
-      const languageControlIntent = languageControlSection.intents.find(intent => intent.patterns.some(pattern => lowerText.includes(pattern)));
-      if (languageControlIntent) {
-        currentLanguageMode = languageControlIntent.metadata.language_mode;
-        setLanguagePreference(currentLanguageMode);
-        // Direct language control responses should always be in the specified language
-        botResponseText = currentLanguageMode === 'malay' ? languageControlIntent.responses_malay[0] : languageControlIntent.responses[0];
-        setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: botResponseText, timestamp: new Date().toISOString() }]);
-        setIsTyping(false);
-        return; // Handled directly, no LLM call needed
-      }
-    }
-
-    // Dynamically format the knowledge base based on the current language preference
-    const dynamicFullDataContextForLlm = formatEntireDataForLlm(uniselData, currentLanguageMode);
-
-    // Fallback to LLM for all other queries to handle typos and generate dynamic responses
-    let languageInstruction = "Answer the user's question clearly and concisely in English only. Do not use any Malay phrases or sentences.";
-    if (currentLanguageMode === 'malay') {
-      languageInstruction = "Answer the user's question clearly and concisely in **Malay only**. All information, including names, titles, and details from the provided UNIMAP Knowledge Base, must be presented as part of a fully Malay response. If a proper noun does not have a Malay equivalent, embed it directly into the Malay sentence without any English surrounding text. Do not use any English phrases or sentences.";
-    } else if (currentLanguageMode === 'bilingual') {
-      languageInstruction = "Answer the user's question clearly and concisely in both English and Malay. Provide the English response first, followed by the Malay response, separated by a forward slash (/). Ensure both versions are complete and accurate based on the provided information.";
-    }
-
-
-    try {
-      const prompt = `You are a helpful chatbot providing information about Universiti Malaysia Perlis (UNIMAP).
-Your knowledge is strictly limited to the provided JSON data about UNIMAP below, which is already filtered to the requested language.
-${languageInstruction}
-If the information is not sufficient to fully answer the question, or if the question is outside the scope of the provided data, politely state that you don't have enough information on that specific topic in the requested language(s). Do not make up answers.
-Be tolerant of spelling mistakes and slight variations in phrasing in both English and Malay.
-
----
-UNIMAP Knowledge Base:
-${dynamicFullDataContextForLlm}
----
-
-User's Question: "${userMessage.text}"
-
-Your Answer:`;
-
-      const chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
-      const payload = { contents: chatHistory };
-      // For local VS Code, you would need to define API_KEY here if not using environment variables.
-      // For Canvas, API_KEY is automatically provided.
-      const API_KEY = "AIzaSyAYA_6-LODOtcvI0CfOBfuXGKPDd4MLzso"; // Your API key. For Canvas, this can be empty. For local, it needs to be set.
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${API_KEY}`;
-
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(`API error: ${response.status} - ${errorData.error.message || response.statusText}`);
-      }
-
-      const result = await response.json();
-
-      let llmBotResponseText = "I'm sorry, I couldn't get a response from the AI at this moment.";
-      if (currentLanguageMode === 'malay') {
-         llmBotResponseText = "Maaf, saya tidak dapat mendapatkan respons daripada AI pada masa ini.";
-      } else if (currentLanguageMode === 'bilingual') {
-        llmBotResponseText = "I'm sorry, I couldn't get a response from the AI at this moment. / Maaf, saya tidak dapat mendapatkan respons daripada AI pada masa ini.";
-      }
-
-
-      if (result.candidates && result.candidates.length > 0 &&
-          result.candidates[0].content && result.candidates[0].content.parts &&
-          result.candidates[0].content.parts.length > 0) {
-        llmBotResponseText = result.candidates[0].content.parts[0].text;
-      }
-
-      setMessages((prevMessages) => [...prevMessages, { sender: 'bot', text: llmBotResponseText, timestamp: new Date().toISOString() }]);
-
-    } catch (error) {
-      console.error("Error fetching AI response:", error);
-      let errorMessage = `Sorry, there was an error processing your request: ${error.message}`;
-      if (currentLanguageMode === 'malay') {
-        errorMessage = `Maaf, terdapat ralat semasa memproses permintaan anda: ${error.message}`;
-      } else if (currentLanguageMode === 'bilingual') {
-        errorMessage = `Sorry, there was an error processing your request: ${error.message} / Maaf, terdapat ralat semasa memproses permintaan anda: ${error.message}`;
-      }
-      setMessages((prevMessages) => [
-        ...prevMessages,
-        { sender: 'bot', text: errorMessage, timestamp: new Date().toISOString() }
-      ]);
-    } finally {
-      setIsTyping(false);
+  const handleNavClick = (name) => {
+    setActiveMenu(name);
+    if (window.innerWidth < 768) {
+      setIsSidebarOpen(false);
     }
   };
 
-  // Function to toggle voice input
-  const toggleVoiceInput = () => {
-    if (recognitionRef.current) {
-      if (isListening) {
-        recognitionRef.current.stop(); // Stop listening
-        setIsListening(false);
-        console.log("Voice input stopped by user.");
-        // When stopped by user, send the current input as a message if there's text
-        if (input.trim() !== '') {
-          handleSendMessage(null, input.trim());
-        }
-      } else {
-        setInput(''); // Clear input before starting new voice input
-        recognitionRef.current.lang = voiceLang;
-        recognitionRef.current.start();
-        setIsListening(true);
-        console.log(`Voice input started. Listening in ${voiceLang === 'en-US' ? 'English' : 'Malay'}...`);
-      }
-    } else {
-      setMessages((prevMessages) => [
-        ...prevMessages,
-        { sender: 'bot', text: "Voice input is not supported in your browser.", timestamp: new Date().toISOString() }
-      ]);
+  const getReportKey = (reportType) => {
+    // Remove spaces and make camelCase
+    if (reportType.toLowerCase().includes('progress')) return 'progressReportFile';
+    if (reportType.toLowerCase().includes('logbook')) return 'logbookReportFile';
+    return 'reportFile';
+};const SubmissionOverviewContent = () => (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+        <div className="bg-white rounded-xl shadow-lg p-6">
+            <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                <FileText size={24} className="mr-2 text-indigo-600" /> 
+                All Submissions Overview
+            </h2>
+            <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-indigo-50">
+                    <tr>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-indigo-700 uppercase">Project</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-indigo-700 uppercase">Student</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-indigo-700 uppercase">Progress Report</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-indigo-700 uppercase">Logbook Report</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-indigo-700 uppercase">Supervisor Progress Report</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-indigo-700 uppercase">Supervisor Logbook Report</th>
+                    </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                    {mockProjects.map(project => (
+                        <tr key={project.id}>
+                            <td className="px-4 py-2 font-semibold">{project.title}</td>
+                            <td className="px-4 py-2">{project.studentName}</td>
+                            <td className="px-4 py-2">
+                                {project.progressReportFile
+                                    ? <>
+                                        <span className="text-green-700">Submitted</span>
+                                        <button className="ml-2 px-2 py-1 bg-blue-600 text-white rounded text-xs">Download</button>
+                                      </>
+                                    : <span className="text-red-500">Pending</span>}
+                            </td>
+                            <td className="px-4 py-2">
+                                {project.logbookReportFile
+                                    ? <>
+                                        <span className="text-green-700">Submitted</span>
+                                        <button className="ml-2 px-2 py-1 bg-blue-600 text-white rounded text-xs">Download</button>
+                                      </>
+                                    : <span className="text-red-500">Pending</span>}
+                            </td>
+                            <td className="px-4 py-2">
+                                {/* Supervisor Progress Report: auto "Submitted" if student submitted */}
+                                {project.progressReportFile
+                                    ? <>
+                                        <span className="text-green-700">Submitted</span>
+                                        <button className="ml-2 px-2 py-1 bg-blue-600 text-white rounded text-xs">Download</button>
+                                      </>
+                                    : <span className="text-gray-500">Pending</span>}
+                            </td>
+                            <td className="px-4 py-2">
+                                {/* Supervisor Logbook Report: auto "Submitted" if student submitted */}
+                                {project.logbookReportFile
+                                    ? <>
+                                        <span className="text-green-700">Submitted</span>
+                                        <button className="ml-2 px-2 py-1 bg-blue-600 text-white rounded text-xs">Download</button>
+                                      </>
+                                    : <span className="text-gray-500">Pending</span>}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    </div>
+);
+
+const ReportSubmissionContent = ({ activeMenu, currentUser, mockProjects, setMockProjects }) => {
+    const fileInputRef = useRef(null);
+    const supervisorFileInputRefs = useRef({});
+    const reportType = activeMenu.replace(' Submission', '');
+    const [selectedFileName, setSelectedFileName] = useState('');
+    const reportKey = getReportKey(reportType);
+
+    if (!currentUser) return null;
+
+    const studentProject = currentUser.role === 'Student' 
+        ? mockProjects.find(p => p.studentId === currentUser.id)
+        : null;
+
+    const supervisedProjects = currentUser.role === 'Supervisor' 
+        ? mockProjects.filter(p => p.supervisorId === currentUser.id)
+        : [];
+
+    // Handler for student file upload
+    const handleStudentFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file && currentUser.role === 'Student' && studentProject) {
+        setSelectedFileName(file.name);
+
+        setMockProjects(prev =>
+            prev.map(p => {
+                if (p.id === studentProject.id) {
+                    // Always set the correct flag for the current report type
+                    let updated = { ...p, [reportKey]: file.name };
+                    if (reportKey === 'progressReportFile') {
+                        updated.progressReportSubmitted = true;
+                    }
+                    if (reportKey === 'logbookReportFile') {
+                        updated.logbookReportSubmitted = true;
+                    }
+                    return updated;
+                }
+                return p;
+            })
+        );
     }
-  };
+};
 
-  // Function to toggle the voice input language
-  const toggleVoiceLanguage = () => {
-    if (isListening) {
-      recognitionRef.current.stop();
-      setIsListening(false);
-    }
+    // STUDENT VIEW
+    const renderStudentView = () => (
+        <div className="space-y-6">
+            <h3 className="text-xl font-semibold text-blue-600 border-b pb-2">Student Submission: {reportType}</h3>
+            {studentProject ? (
+                <div className="p-4 bg-blue-50 rounded-lg border border-blue-200 space-y-3">
+                    <p className="font-semibold text-lg text-gray-800">Project: {studentProject.title}</p>
+                    <p className="text-sm text-gray-700">Supervisor: {studentProject.supervisorName}</p>
+                    <hr/>
+                    <div className="space-y-2">
+                        <label className="block text-sm font-medium text-gray-700">Upload Your {reportType} File (.pdf)</label>
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            className="hidden"
+                            onChange={handleStudentFileChange}
+                        />
+                        <button
+                            className="mt-3 px-4 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition duration-150 shadow-md"
+                            type="button"
+                            onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                        >
+                            Upload {reportType}
+                        </button>
+                        <div className="text-xs text-green-700 mt-1">
+                            {studentProject[reportKey] 
+                                ? `Uploaded: ${studentProject[reportKey]}`
+                                : selectedFileName 
+                                    ? `Selected: ${selectedFileName}` 
+                                    : 'No file uploaded yet.'}
+                        </div>
+                        <p className="text-xs text-gray-500 mt-2">
+                            Current Status: {studentProject[reportKey] ? 'Submitted' : 'Not Submitted'}
+                        </p>
+                    </div>
+                </div>
+            ) : (
+                <p className="text-red-500 p-4 bg-red-100 rounded-lg">You do not have a project assigned yet. Cannot submit reports.</p>
+            )}
+        </div>
+    );
 
-    setVoiceLang(prevLang => {
-      const newLang = prevLang === 'en-US' ? 'ms-MY' : 'en-US';
-      // Set languagePreference based on the new voice input language
-      const newPref = newLang === 'ms-MY' ? 'malay' : 'english'; // Default to English if not Malay
-      setLanguagePreference(newPref); // Update overall language preference
+    // SUPERVISOR VIEW
+// Inside renderSupervisorView in ReportSubmissionContent
+// Inside renderSupervisorView in ReportSubmissionContent
+const renderSupervisorView = () => (
+    <div className="space-y-6">
+        <h3 className="text-xl font-semibold text-green-600 border-b pb-2">Supervisor Review: {reportType}</h3>
+        {supervisedProjects.length > 0 ? (
+            <div className="space-y-4">
+                {supervisedProjects.map(project => (
+                    <div key={project.id} className="p-5 bg-green-50 rounded-xl border border-green-200 shadow-sm">
+                        <p className="font-bold text-gray-800">{project.title} (Student: {project.studentName})</p>
+                        <div className="mb-2">
+                            <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${
+                                project[reportKey]
+                                    ? 'bg-green-200 text-green-800'
+                                    : 'bg-red-200 text-red-800'
+                            }`}>
+                                {project[reportKey] ? 'Submitted' : 'Pending'}
+                            </span>
+                        </div>
+                        <div className="mt-4 pt-3 border-t border-green-300">
+                            <h4 className="text-md font-semibold text-amber-700 mb-2">Review & Correction</h4>
+                            <div className="space-y-2">
+                                <label className="block text-sm font-medium text-gray-700">Upload Corrected/Annotated Document</label>
+                                <input
+                                    type="file"
+                                    ref={el => supervisorFileInputRefs.current[project.id] = el}
+                                    className="hidden"
+                                />
+                                <button
+                                    className="mt-3 px-4 py-2 bg-amber-600 text-white font-medium rounded-lg hover:bg-amber-700 transition duration-150 shadow-md"
+                                    type="button"
+                                    onClick={() => supervisorFileInputRefs.current[project.id] && supervisorFileInputRefs.current[project.id].click()}
+                                >
+                                    Upload Corrected Document
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                ))}
+            </div>
+        ) : (
+            <p className="text-gray-500 p-4 bg-gray-100 rounded-lg">No projects are currently under your supervision.</p>
+        )}
+    </div>
+);
+// );
 
-      // Add a system message to the chat confirming the language change
-      const confirmationMessage = newLang === 'ms-MY'
-        ? "Baik, saya akan menjawab dalam bahasa Melayu mulai sekarang."
-        : "Okay, I will respond in English from now on."; // Changed to single language confirmation
-
-      setMessages((prevMessages) => [
-        ...prevMessages,
-        { sender: 'bot', text: confirmationMessage, timestamp: new Date().toISOString() }
-      ]);
-
-      console.log(`Voice input language toggled to ${newLang === 'en-US' ? 'English' : 'Malay'}`);
-      return newLang;
-    });
-  };
-
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setLoginError('');
-    try {
-      if (auth) {
-        await signInWithEmailAndPassword(auth, email, password);
-      }
-    } catch (error) {
-      setLoginError(error.message);
-      console.error("Login error:", error);
-    }
-  };
-
-  const handleLogout = async () => {
-    try {
-      if (auth) {
-        await signOut(auth);
-        setMessages([]); // Clear messages on logout
-        localStorage.removeItem('chatMessages'); // Clear local storage on logout
-        localStorage.removeItem('userQueries'); // Clear stored user queries on logout
-      }
-    } catch (error) {
-      console.error("Logout error:", error);
-    }
-  };
-
-  // Function to export queries to a .txt file
-  const exportQueriesToTxt = () => {
-    const storedQueries = JSON.parse(localStorage.getItem('userQueries')) || [];
-    if (storedQueries.length === 0) {
-      alert("No queries to export!");
-      return;
-    }
-
-    let fileContent = "UNIMAP Chatbot User Queries Log\n\n";
-    storedQueries.forEach((record, index) => {
-      fileContent += `Query ${index + 1}:\n`;
-      fileContent += `  User ID: ${record.userId}\n`;
-      fileContent += `  Timestamp: ${record.timestamp}\n`;
-      fileContent += `  Query Text: ${record.queryText}\n`;
-      fileContent += `---\n`;
-    });
-
-    const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'unimap_user_queries.txt';
-    document.body.appendChild(link); // Append to body is necessary for Firefox
-    link.click(); // Programmatically click the link to trigger download
-    document.body.removeChild(link); // Clean up the link element
-    URL.revokeObjectURL(url); // Release the object URL
-    alert("Queries exported successfully!");
-  };
-
-
-  if (!isAuthReady) { // Render loading state until auth is ready
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-gradient-to-br from-blue-50 to-indigo-100 font-sans text-gray-800 p-4">
-        <div className="bg-white p-8 rounded-xl shadow-lg w-full max-w-md text-center">
-          <h2 className="text-2xl font-bold text-blue-800 mb-6">Loading Firebase...</h2>
-          <p className="text-gray-600">Please wait while the application initializes.</p>
+        <div className="p-4 sm:p-6 lg:p-8">
+            <div className="bg-white rounded-xl shadow-lg p-10 space-y-4">
+                <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center">
+                    <FileText size={24} className="mr-2 text-indigo-600" /> 
+                    {reportType}
+                </h2>
+                {currentUser.role === 'Student' && renderStudentView()}
+                {currentUser.role === 'Supervisor' && renderSupervisorView()}
+                {currentUser.role === 'Admin' && (
+                    <p className="text-red-500">Admins do not use this submission panel. Use User Management or Project Assignment.</p>
+                )}
+            </div>
+        </div>
+    );
+};
+  // *** END NEW COMPONENT: ReportSubmissionContent ***
+
+  const SettingsContent = () => {
+    const [oldPassword, setOldPassword] = useState('');
+    const [newPassword, setNewPassword] = useState('');
+    const [confirmNewPassword, setConfirmNewPassword] = useState('');
+    const [message, setMessage] = useState({ type: '', text: '' });
+
+    const handlePasswordChange = (e) => {
+        e.preventDefault();
+        setMessage({ type: '', text: '' });
+
+        if (!oldPassword || !newPassword || !confirmNewPassword) {
+            setMessage({ type: 'error', text: 'All fields are required.' });
+            return;
+        }
+
+        // 1. Check if the old password matches the current state
+        if (oldPassword !== adminPassword) {
+            setMessage({ type: 'error', text: 'Old password is incorrect. Please check your current password.' });
+            return;
+        }
+
+        // 2. Check if new passwords match
+        if (newPassword !== confirmNewPassword) {
+            setMessage({ type: 'error', text: 'New password and confirmation do not match.' });
+            return;
+        }
+
+        // 3. Simple validation (e.g., minimum length)
+        if (newPassword.length < 6) {
+            setMessage({ type: 'error', text: 'New password must be at least 6 characters long.' });
+            return;
+        }
+        
+        // 4. Mock successful update (updates state in the parent App component)
+        setAdminCredentials(adminUsername, newPassword);
+
+        // 5. Success message and reset form
+        setMessage({ type: 'success', text: `Password updated successfully! Admin username: ${adminUsername}, new password: [REDACTED].` });
+        setOldPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+    };
+
+    return (
+        <div className="p-4 sm:p-6 lg:p-8 space-y-8 max-w-4xl mx-auto">
+            <div className="bg-white rounded-xl shadow-lg p-6">
+                <h2 className="text-2xl font-semibold text-gray-800 mb-6 flex items-center border-b pb-2">
+                    <Settings size={24} className="mr-2 text-indigo-600" /> 
+                    Admin Account Settings
+                </h2>
+                
+                {/* Change Password Section */}
+                <div className="mb-8">
+                    <h3 className="text-xl font-medium text-gray-700 mb-4 flex items-center">
+                        <Lock size={20} className="mr-2 text-red-600" />
+                        Change Admin Password
+                    </h3>
+
+                    {message.text && (
+                        <div className={`mb-4 p-3 flex items-start rounded-lg text-sm ${message.type === 'success' ? 'bg-green-100 border border-green-400 text-green-700' : 'bg-red-100 border border-red-400 text-red-700'}`} role="alert">
+                            <AlertTriangle size={18} className="mr-2 flex-shrink-0 mt-0.5" />
+                            <span className="font-medium">{message.text}</span>
+                        </div>
+                    )}
+
+                    <form onSubmit={handlePasswordChange} className="space-y-4 max-w-md">
+                        <div>
+                            <label htmlFor="old-password" className="block text-sm font-medium text-gray-700">Old Password</label>
+                            <input
+                                id="old-password"
+                                type="password"
+                                value={oldPassword}
+                                onChange={(e) => setOldPassword(e.target.value)}
+                                className="mt-1 w-full border border-gray-300 p-2 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                                required
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="new-password" className="block text-sm font-medium text-gray-700">New Password</label>
+                            <input
+                                id="new-password"
+                                type="password"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                                className="mt-1 w-full border border-gray-300 p-2 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                                required
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="confirm-new-password" className="block text-sm font-medium text-gray-700">Confirm New Password</label>
+                            <input
+                                id="confirm-new-password"
+                                type="password"
+                                value={confirmNewPassword}
+                                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                                className="mt-1 w-full border border-gray-300 p-2 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                                required
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            className="w-full px-4 py-2 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition duration-150 shadow-md"
+                        >
+                            Update Password
+                        </button>
+                    </form>
+                </div>
+
+                {/* Other Settings Placeholder */}
+                <div className="pt-6 border-t border-gray-200">
+                    <h3 className="text-xl font-medium text-gray-700 mb-4 flex items-center">
+                        <Settings size={20} className="mr-2 text-blue-500" />
+                        System Configuration
+                    </h3>
+                    <p className="text-gray-500 text-sm">Future settings like submission deadlines, email integration, and system defaults can be managed here.</p>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+
+  const ExaminerAssignmentContent = () => {
+    const supervisors = mockUsers.filter(u => u.role === 'Supervisor');
+
+    const handleAssignExaminer = (projectId, examinerId) => {
+        const examiner = supervisors.find(s => s.id === parseInt(examinerId));
+        
+        if (!examiner) return;
+
+        // Check if the assigned examiner is the same as the supervisor
+        const currentProject = mockProjects.find(p => p.id === projectId);
+        if (currentProject && currentProject.supervisorId === examiner.id) {
+            console.error("Examiner cannot be the same as the Supervisor.");
+            alert(`Error: ${examiner.name} is the current Supervisor for this project and cannot be assigned as the Examiner.`);
+            return;
+        }
+
+        setMockProjects(prevProjects => 
+            prevProjects.map(project => 
+                project.id === projectId
+                    ? {
+                        ...project,
+                        examinerId: examiner.id,
+                        examinerName: examiner.name,
+                        examinerEmail: examiner.email,
+                    }
+                    : project
+            )
+        );
+    };
+
+    return (
+        <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+            <div className="bg-white rounded-xl shadow-lg p-6">
+                <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                    <UserPlus size={24} className="mr-2 text-indigo-600" /> 
+                    Assign Examiners to Projects
+                </h2>
+                <p className="text-sm text-gray-600 mb-6">Select a lecturer/supervisor from the list to assign as the Examiner for the project. Note: The Examiner cannot be the same as the project's Supervisor.</p>
+                
+                <div className="overflow-x-auto rounded-lg border border-gray-200">
+                    <table className="min-w-full divide-y divide-gray-200">
+                        <thead className="bg-indigo-50">
+                            <tr>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase tracking-wider">Project & Student</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase tracking-wider">Supervisor</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase tracking-wider">Current Examiner</th>
+                                <th className="px-6 py-3 text-center text-xs font-medium text-indigo-700 uppercase tracking-wider">Assign New Examiner</th>
+                            </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-gray-200">
+                            {mockProjects.map((project) => (
+                                <tr key={project.id} className="hover:bg-gray-50">
+                                    {/* Project Title & Student Info */}
+                                    <td className="px-6 py-4 max-w-sm">
+                                        <p className="font-semibold text-gray-900">{project.title}</p>
+                                        <p className="text-xs text-indigo-600 mt-1">
+                                            Student: {project.studentName}
+                                        </p>
+                                    </td>
+                                    
+                                    {/* Supervisor Info */}
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-green-700">
+                                        {project.supervisorName}
+                                        <span className="block text-xs text-gray-500 font-normal">{project.supervisorEmail}</span>
+                                    </td>
+
+                                    {/* Current Examiner Status */}
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                                        {project.examinerName ? (
+                                            <div className="text-amber-700">
+                                                {project.examinerName}
+                                                <span className="block text-xs text-gray-500 font-normal">{project.examinerEmail}</span>
+                                            </div>
+                                        ) : (
+                                            <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                                Not Assigned
+                                            </span>
+                                        )}
+                                    </td>
+
+                                    {/* Assignment Dropdown */}
+                                    <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                        <select
+                                            value={project.examinerId || ''}
+                                            onChange={(e) => handleAssignExaminer(project.id, e.target.value)}
+                                            className="border border-gray-300 p-2 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 w-full max-w-[200px]"
+                                        >
+                                            <option value="" disabled>Select Examiner</option>
+                                            {supervisors
+                                                .filter(s => s.id !== project.supervisorId) // Cannot be the supervisor
+                                                .map(s => (
+                                                    <option key={s.id} value={s.id}>{s.name} ({s.username})</option>
+                                                ))
+                                            }
+                                        </select>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                {mockProjects.length === 0 && (
+                    <p className="text-center py-6 text-gray-500">No projects are available for examiner assignment.</p>
+                )}
+            </div>
+        </div>
+    );
+  };
+  
+  const ProjectAssignmentContent = () => {
+    const [title, setTitle] = useState('');
+    const [selectedStudentId, setSelectedStudentId] = useState('');
+    const [selectedSupervisorId, setSelectedSupervisorId] = useState('');
+    const [formError, setFormError] = useState('');
+
+    // Filter users for dropdowns
+    const supervisors = mockUsers.filter(u => u.role === 'Supervisor');
+    const students = mockUsers.filter(u => u.role === 'Student');
+
+    const handleAssignProject = (e) => {
+        e.preventDefault();
+        setFormError('');
+
+        if (!title || !selectedStudentId || !selectedSupervisorId) {
+            setFormError('All fields must be filled out to assign a project.');
+            return;
+        }
+
+        // Check if student is already assigned a project
+        if (mockProjects.some(p => p.studentId === parseInt(selectedStudentId))) {
+            setFormError('This student already has an assigned project.');
+            return;
+        }
+
+        const student = students.find(s => s.id === parseInt(selectedStudentId));
+        const supervisor = supervisors.find(s => s.id === parseInt(selectedSupervisorId));
+
+        if (!student || !supervisor) {
+            setFormError('Selected student or supervisor not found.');
+            return;
+        }
+
+        // Added examiner fields (null initially)
+       const newProject = {
+    id: mockProjects.length + 1,
+    title,
+    studentId: student.id,
+    studentName: student.name,
+    studentEmail: student.email, 
+    supervisorId: supervisor.id,
+    supervisorName: supervisor.name,
+    supervisorEmail: supervisor.email, 
+    examinerId: null,
+    examinerName: null,
+    examinerEmail: null,
+    progressReportFile: null,
+    logbookReportFile: null,
+    progressReportSubmitted: false, // <-- add this
+    logbookReportSubmitted: false,  // <-- add this
+};
+
+        setMockProjects([...mockProjects, newProject]);
+        setTitle('');
+        setSelectedStudentId('');
+        setSelectedSupervisorId('');
+        setFormError('');
+    };
+
+    const handleDeleteProject = (id) => {
+        setMockProjects(mockProjects.filter(project => project.id !== id));
+    };
+
+    return (
+        <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+            
+            {/* Project Assignment Form Section */}
+            <div className="bg-white rounded-xl shadow-lg p-6">
+                <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                    <BookOpen size={24} className="mr-2 text-blue-600" /> 
+                    Assign New Project Title
+                </h2>
+                
+                {formError && (
+                    <div className="mb-4 p-3 flex items-start bg-red-100 border border-red-400 text-red-700 rounded-lg text-sm" role="alert">
+                        <AlertTriangle size={18} className="mr-2 flex-shrink-0 mt-0.5" />
+                        {formError}
+                    </div>
+                )}
+
+                <form onSubmit={handleAssignProject} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <input
+                        type="text"
+                        placeholder="Project Title Name (e.g., Deep Learning for X)"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1 md:col-span-2 lg:col-span-5"
+                        required
+                    />
+                    
+                    {/* Supervisor Selection */}
+                    <select
+                        value={selectedSupervisorId}
+                        onChange={(e) => setSelectedSupervisorId(e.target.value)}
+                        className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1 md:col-span-1 lg:col-span-2"
+                        required
+                    >
+                        <option value="" disabled>Select Supervisor</option>
+                        {supervisors.map(s => (
+                            <option key={s.id} value={s.id}>{s.name} ({s.username})</option>
+                        ))}
+                    </select>
+
+                    {/* Student Selection */}
+                    <select
+                        value={selectedStudentId}
+                        onChange={(e) => setSelectedStudentId(e.target.value)}
+                        className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1 md:col-span-1 lg:col-span-2"
+                        required
+                    >
+                        <option value="" disabled>Select Student</option>
+                        {students.filter(s => !mockProjects.some(p => p.studentId === s.id)).map(s => (
+                            <option key={s.id} value={s.id}>{s.name} ({s.username})</option>
+                        ))}
+                        {/* Display students who are already assigned, but make them unselectable */}
+                        {students.filter(s => mockProjects.some(p => p.studentId === s.id)).map(s => (
+                            <option key={s.id} value={s.id} disabled className="bg-gray-200 text-gray-500">{s.name} (Assigned)</option>
+                        ))}
+                    </select>
+                    
+                    <div className="col-span-1 md:col-span-2 lg:col-span-1">
+                        <button
+                            type="submit"
+                            className="w-full px-6 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition duration-150 shadow-md"
+                        >
+                            Assign Project
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            {/* View All Assignments Table Section */}
+            <div className="bg-white rounded-xl shadow-lg p-6">
+                <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                    <BookOpen size={24} className="mr-2 text-red-600" /> 
+                    Current Project Assignments
+                </h2>
+                <div className="overflow-x-auto rounded-lg border border-gray-200">
+                    <table className="min-w-full divide-y divide-gray-200">
+                        <thead className="bg-gray-50">
+                            <tr>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Project ID</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Project Title</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Student</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supervisor</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Examiner</th> 
+                                <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-gray-200">
+                            {mockProjects.map((project) => (
+                                <tr key={project.id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{project.id}</td>
+                                    <td className="px-6 py-4 max-w-xs truncate text-sm text-gray-700">{project.title}</td>
+                                    {/* Display Student Name and Email */}
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-indigo-700">
+                                        {project.studentName}
+                                        <span className="block text-xs text-gray-500 font-normal">{project.studentEmail}</span>
+                                    </td>
+                                    {/* Display Supervisor Name and Email */}
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-green-700">
+                                        {project.supervisorName}
+                                        <span className="block text-xs text-gray-500 font-normal">{project.supervisorEmail}</span>
+                                    </td>
+                                    {/* Display Examiner Status/Name */}
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-amber-700">
+                                        {project.examinerName || 'N/A'}
+                                        {project.examinerEmail && <span className="block text-xs text-gray-500 font-normal">{project.examinerEmail}</span>}
+                                    </td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                        <button 
+                                            onClick={() => handleDeleteProject(project.id)}
+                                            className="text-red-600 hover:text-red-900 p-1 rounded-full hover:bg-red-50 transition"
+                                        >
+                                            <Trash2 size={18} />
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                {mockProjects.length === 0 && (
+                    <p className="text-center py-6 text-gray-500">No projects currently assigned.</p>
+                )}
+            </div>
+        </div>
+    );
+  };
+
+
+  const UserManagementContent = () => {
+    const [name, setName] = useState('');
+    const [username, setUsername] = useState('');
+    const [email, setEmail] = useState(''); 
+    const [password, setPassword] = useState('');
+    const [role, setRole] = useState('Student');
+    const [formError, setFormError] = useState('');
+
+    const handleCreateUser = (e) => {
+      e.preventDefault();
+      setFormError('');
+
+      // Added email check
+      if (!name || !username || !email || !password || !role) {
+        setFormError('All fields must be filled out to create a new user.');
+        return;
+      }
+      if (mockUsers.some(u => u.username === username)) {
+        setFormError('Username already exists. Please choose a different one.');
+        return;
+      }
+
+      const newUser = {
+        id: mockUsers.length + 1,
+        name,
+        username,
+        email, 
+        password,
+        role,
+      };
+
+      setMockUsers([...mockUsers, newUser]);
+      setName('');
+      setUsername('');
+      setEmail(''); 
+      setPassword('');
+      setFormError('');
+    };
+
+    const handleDeleteUser = (id) => {
+        // Also remove any assigned projects for this user
+        setMockProjects(mockProjects.filter(p => p.studentId !== id && p.supervisorId !== id && p.examinerId !== id));
+        setMockUsers(mockUsers.filter(user => user.id !== id));
+    };
+
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+        
+        {/* Create New User Section */}
+        <div className="bg-white rounded-xl shadow-lg p-6">
+            <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                <Plus size={24} className="mr-2 text-green-600" /> 
+                Create New User
+            </h2>
+            
+            {formError && (
+                <div className="mb-4 p-3 flex items-start bg-red-100 border border-red-400 text-red-700 rounded-lg text-sm" role="alert">
+                    <AlertTriangle size={18} className="mr-2 flex-shrink-0 mt-0.5" />
+                    {formError}
+                </div>
+            )}
+
+            <form onSubmit={handleCreateUser} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                <input
+                    type="text"
+                    placeholder="Full Name (e.g., Jane Doe)"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1"
+                    required
+                />
+                <input
+                    type="text"
+                    placeholder="Username (e.g., jdoe)"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1"
+                    required
+                />
+                <input
+                    type="email"
+                    placeholder="Email (e.g., jdoe@uni.edu)"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1"
+                    required
+                />
+                <input
+                    type="text"
+                    placeholder="Password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1"
+                    required
+                />
+                <select
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    className="border border-gray-300 p-2 rounded-lg focus:ring-blue-500 focus:border-blue-500 col-span-1"
+                    required
+                >
+                    <option value="Student">Student</option>
+                    <option value="Supervisor">Supervisor</option>
+                </select>
+                <div className="col-span-1 md:col-span-2 lg:col-span-5">
+                    <button
+                        type="submit"
+                        className="w-full md:w-auto px-6 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition duration-150 shadow-md"
+                    >
+                        Create User
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        {/* View All Users and Passwords Table Section */}
+        <div className="bg-white rounded-xl shadow-lg p-6">
+            <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                <KeyRound size={24} className="mr-2 text-red-600" /> 
+                User Accounts Overview (Admin View)
+            </h2>
+            <div className="overflow-x-auto rounded-lg border border-gray-200">
+                <table className="min-w-full divide-y divide-gray-200">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">ID</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Username</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th> 
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Password</th>
+                            <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                        {mockUsers.map((user) => (
+                            <tr key={user.id} className="hover:bg-gray-50">
+                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{user.id}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{user.name}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm">
+                                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.role === 'Student' ? 'bg-indigo-100 text-indigo-800' : 'bg-green-100 text-green-800'}`}>
+                                        {user.role}
+                                    </span>
+                                </td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-mono">{user.username}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-blue-700">{user.email}</td> 
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-mono font-bold">{user.password}</td> 
+                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                    <button 
+                                        onClick={() => handleDeleteUser(user.id)}
+                                        className="text-red-600 hover:text-red-900 p-1 rounded-full hover:bg-red-50 transition"
+                                    >
+                                        <Trash2 size={18} />
+                                    </button>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            {mockUsers.length === 0 && (
+                <p className="text-center py-6 text-gray-500">No users found. Create the first user above!</p>
+            )}
         </div>
       </div>
     );
-  }
+  };
 
-  if (!user || user.isAnonymous) { // If user is not logged in or is anonymous
+  // *** START ADDED COMPONENT: SupervisorPanelContent (Missing in user's file) ***
+  const SupervisorPanelContent = () => {
+    // Safety check
+    if (!currentUser || currentUser.role !== 'Supervisor') {
+        return <p className="p-8 text-center text-red-500">Access Denied: Only Supervisors can view this panel.</p>;
+    }
+
+    // Find projects where the current user is EITHER the Supervisor OR the Examiner
+    const supervisedProjects = mockProjects.filter(p => p.supervisorId === currentUser.id);
+    const examinedProjects = mockProjects.filter(p => p.examinerId === currentUser.id);
+
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-gradient-to-br from-blue-50 to-indigo-100 font-sans text-gray-800 p-4">
-        <div className="bg-white p-8 rounded-xl shadow-lg w-full max-w-md text-center">
-          <h2 className="text-2xl font-bold text-blue-800 mb-6">Login to UNIMAP Chatbot</h2>
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
+        <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+            <div className="bg-white rounded-xl shadow-lg p-6">
+                <h2 className="text-2xl font-semibold text-gray-800 mb-4 flex items-center">
+                    <UserCheck size={24} className="mr-2 text-green-600" /> 
+                    {currentUser.role} Panel Overview
+                </h2>
+
+                {/* Supervision Projects */}
+                <div className="mb-8 border-b pb-4">
+                    <h3 className="text-xl font-medium text-gray-700 mb-4 flex items-center">
+                        <Users size={20} className="mr-2 text-blue-600" />
+                        My Supervised Students ({supervisedProjects.length})
+                    </h3>
+                    <div className="space-y-2">
+                        {supervisedProjects.length > 0 ? supervisedProjects.map(p => (
+                            <div key={`sup-${p.id}`} className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                                <p className="font-semibold">{p.title}</p>
+                                <p className="text-sm text-gray-700">Student: {p.studentName} ({p.studentEmail})</p>
+                            </div>
+                        )) : (
+                            <p className="text-gray-500">You are not currently supervising any students.</p>
+                        )}
+                    </div>
+                </div>
+
+                {/* Examination Projects */}
+                <div>
+                    <h3 className="text-xl font-medium text-gray-700 mb-4 flex items-center">
+                        <KeyRound size={20} className="mr-2 text-amber-600" />
+                        My Assigned Examinations ({examinedProjects.length})
+                    </h3>
+                    <div className="space-y-2">
+                        {examinedProjects.length > 0 ? examinedProjects.map(p => (
+                            <div key={`exam-${p.id}`} className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                                <p className="font-semibold">{p.title}</p>
+                                <p className="text-sm text-gray-700">Student: {p.studentName} (Supervisor: {p.supervisorName})</p>
+                            </div>
+                        )) : (
+                            <p className="text-gray-500">You have no projects assigned for examination.</p>
+                        )}
+                    </div>
+                </div>
             </div>
-            <div>
-              <input
-                type="password"
-                placeholder="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
+        </div>
+    );
+  };
+  // *** END ADDED COMPONENT: SupervisorPanelContent ***
+
+
+  const LoginPage = () => {
+    const [username, setUsername] = useState(''); 
+    const [password, setPassword] = useState('');
+    const [role, setRole] = useState('Admin'); // Default to Admin
+    const [error, setError] = useState('');
+    
+    // Helper function to get role-specific username hint (without password)
+    const getRoleExample = (selectedRole) => {
+        if (selectedRole === 'Admin') {
+            return `Admin: ${adminUsername} (Pass: [Current Password])`;
+        } else if (selectedRole === 'Student') {
+            const student = mockUsers.find(u => u.role === 'Student');
+            return `Student: ${student ? student.username : 'N/A'} (Pass: [Current Password])`;
+        } else if (selectedRole === 'Supervisor') {
+            const supervisor = mockUsers.find(u => u.role === 'Supervisor');
+            return `Supervisor: ${supervisor ? supervisor.username : 'N/A'} (Pass: [Current Password])`;
+        }
+        return '';
+    };
+
+    // MODIFIED: mockLogin now handles Admin, Student, and Supervisor roles
+    const mockLogin = (e) => {
+      e.preventDefault();
+      setError('');
+      
+      let authenticatedUser = null;
+
+      if (role === 'Admin') {
+        // Check for Admin credentials
+        if (username === adminUsername && password === adminPassword) {
+            authenticatedUser = { 
+                id: 0, // Mock ID for Admin
+                name: 'System Admin', 
+                username: adminUsername, 
+                email: 'admin@uni.edu', 
+                password: adminPassword, 
+                role: 'Admin' 
+            };
+        }
+      } else {
+        // Check for Student/Supervisor credentials in mockUsers
+        authenticatedUser = mockUsers.find(
+            // Use mockUsers from state
+            u => u.username === username && u.password === password && u.role === role
+        );
+      }
+      
+      if (authenticatedUser) {
+        handleLogin(authenticatedUser); // Log in with the found user object
+      } else {
+        // SECURITY FIX: Do not reveal the correct password in the error message.
+        setError(`Invalid credentials for a **${role}** login. Please try the example: ${getRoleExample(role)}`);
+      }
+    };
+    
+    return (
+      <div className="min-h-screen flex flex-col items-center pt-16 pb-8 bg-gray-200 p-4 font-sans">
+        
+        {/* Top Header Text (outside the form card) */}
+        <div className="text-center mb-6 max-w-md">
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-800 tracking-tight">
+                COMPUTER ENGINEERING
+            </h1>
+            <p className="text-xl font-bold text-gray-600 mt-1">(UR6523002)</p>
+        </div>
+        
+        {/* Login Card */}
+        <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-gray-300">
+            
+            {/* Banner Area - Using the static /fyp.png image as requested */}
+            <div className="w-full h-auto">
+                <img 
+                    // Using process.env.PUBLIC_URL to represent the %PUBLIC_URL% convention in a React environment.
+                    src={process.env.PUBLIC_URL + '/fyp.png'} 
+                    alt="FYP Management System Banner" 
+                    className="w-full h-auto object-cover" 
+                />
             </div>
-            {loginError && <p className="text-red-500 text-sm">{loginError}</p>}
-            <button
-              type="submit"
-              className="w-full bg-blue-700 text-white p-3 rounded-lg hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200"
-            >
-              Login
-            </button>
-          </form>
+
+            <div className="p-8 space-y-6">
+                <p className="text-center text-gray-600 text-base">Sign in to the FYP Portal</p>
+                
+                {/* Role Selection Tabs */}
+                <div className="flex justify-between p-1 bg-gray-100 rounded-lg">
+                    {['Admin', 'Student', 'Supervisor'].map((r) => (
+                        <button
+                            key={r}
+                            onClick={() => { setRole(r); setError(''); setUsername(''); setPassword(''); }}
+                            className={`flex-1 text-center py-2 px-2 text-sm font-semibold rounded-lg transition-colors duration-200 ${
+                                role === r ? 'bg-indigo-600 text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'
+                            }`}
+                        >
+                            {r}
+                        </button>
+                    ))}
+                </div>
+
+                {/* Error Message Box */}
+                {error && (
+                    <div className="mb-4 p-3 flex items-start bg-red-100 border border-red-400 text-red-700 rounded-lg text-sm" role="alert">
+                        <AlertTriangle size={20} className="mr-2 flex-shrink-0 mt-0.5" />
+                        <span className="font-medium">{error}</span>
+                    </div>
+                )}
+        
+                <form onSubmit={mockLogin} className="space-y-4">
+                    
+                    {/* Username Input */}
+                    <div className="relative">
+                        <input
+                            id="username"
+                            name="username"
+                            type="text"
+                            required
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            className="w-full pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150"
+                            placeholder="Username"
+                        />
+                        <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                            <User size={20} className="text-gray-400" />
+                        </div>
+                    </div>
+        
+                    {/* Password Input */}
+                    <div className="relative">
+                        <input
+                            id="password"
+                            name="password"
+                            type="password"
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="w-full pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150"
+                            placeholder="Password"
+                        />
+                        <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                            <Lock size={20} className="text-gray-400" /> 
+                        </div>
+                    </div>
+
+                    {/* Login Hint */}
+                    <div className="text-xs text-gray-500 italic pt-1 pb-2">
+                        Hint: {getRoleExample(role)}
+                    </div>
+
+                    {/* Sign In Button */}
+                    <button
+                        type="submit"
+                        className="w-full flex justify-center py-2 px-4 border border-transparent rounded-lg shadow-md text-lg font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition duration-200"
+                    >
+                        Sign In as {role}
+                    </button>
+                </form>
+
+                {/* Forgot Password Link */}
+                <div className="text-center pt-2">
+                    <a href="#" className="font-medium text-blue-600 hover:text-blue-500 text-sm">
+                        Forgot Your Password?
+                    </a>
+                </div>
+            </div>
         </div>
       </div>
     );
-  }
+  };
 
-  // Render chat interface if user is logged in (not anonymous)
-  return (
-    <div className="flex flex-col h-screen bg-gradient-to-br from-blue-50 to-indigo-100 font-sans text-gray-800 p-4 sm:p-6 md:p-8">
-      {/* Chat header */}
-      <div className="bg-white p-4 rounded-xl shadow-lg mb-4 text-center">
-        <h1 className="text-3xl font-extrabold text-blue-800 tracking-tight">UNIMAP Chatbot</h1>
-        <p className="text-gray-600 mt-1">Ask me anything about Universiti Malaysia Perlis! / Tanya saya apa sahaja tentang Universiti Malaysia Perlis!</p>
-        {user && user.email && (
-          <div className="mt-2 text-sm text-gray-700 flex justify-center items-center">
-            Logged in as: <span className="font-semibold ml-1">{user.email}</span>
-            <button
-              onClick={handleLogout}
-              className="ml-4 px-3 py-1 bg-red-500 text-white rounded-md hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition duration-200"
-            >
-              Logout
-            </button>
-            {/* NEW: Export Queries Button */}
-            <button
-              onClick={exportQueriesToTxt}
-              className="ml-4 px-3 py-1 bg-green-500 text-white rounded-md hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition duration-200"
-              title="Export all stored user queries to a text file"
-            >
-              Export Queries to .txt
-            </button>
-          </div>
-        )}
-      </div>
+  const Sidebar = () => {
+    
+    // Filter navigation items based on the user's role
+    const filteredNavItems = allNavItems.filter(item => {
+        // If the item has a 'roles' property, check if the current userRole is included.
+        if (item.roles) {
+            return item.roles.includes(userRole);
+        }
+        // If no 'roles' property is specified, assume Admin access (or universal like Dashboard)
+        return userRole === 'Admin' || item.name === 'Dashboard'; 
+    });
 
-      {/* Chat messages display area */}
-      <div className="flex-1 overflow-y-auto p-4 bg-white rounded-xl shadow-lg mb-4 flex flex-col space-y-4">
-        {messages.length === 0 && (
-          <div className="flex items-center justify-center h-full text-center text-gray-500 italic">
-            <p>Type or speak a message to start your conversation with the UNIMAP Chatbot! / Taip atau bercakap mesej untuk memulakan perbualan anda dengan UNIMAP Chatbot!</p>
-          </div>
-        )}
-        {messages.map((msg, index) => (
-          <div
-            key={index}
-            className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-          >
-            <div
-              className={`max-w-[70%] p-3 rounded-lg shadow-md ${
-                msg.sender === 'user'
-                  ? 'bg-blue-600 text-white rounded-br-none'
-                  : 'bg-gray-200 text-gray-900 rounded-bl-none'
-              }`}
-            >
-              <p className="whitespace-pre-wrap">{msg.text}</p>
+    return (
+        <div className={`fixed inset-y-0 left-0 z-30 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transition-transform duration-300 ease-in-out bg-gray-800 text-white w-64 md:sticky md:top-0 md:h-screen p-4 flex flex-col shadow-2xl`}>
+            <div className="flex justify-between items-center mb-8">
+                <div className="text-xl font-bold flex items-center">
+                <span className="p-2 bg-blue-600 rounded-lg mr-2">FTKEN</span>
+                FYP Portal
+                </div>
+                <button className="md:hidden p-2 text-gray-400 hover:text-white" onClick={toggleSidebar}>
+                <X size={24} />
+                </button>
             </div>
+
+            <nav className="flex-grow">
+                <ul>
+                {filteredNavItems.map((item) => (
+                    <li key={item.name} className="mb-2">
+                    <a
+                        href={item.link}
+                        onClick={() => handleNavClick(item.name)}
+                        className={`flex items-center p-3 rounded-lg transition-all duration-200 ${
+                        activeMenu === item.name
+                            ? 'bg-blue-600 text-white shadow-lg'
+                            : 'text-gray-300 hover:bg-gray-700 hover:text-white'
+                        }`}
+                    >
+                        <item.icon size={20} className="mr-3" />
+                        {item.name}
+                    </a>
+                    </li>
+                ))}
+                </ul>
+            </nav>
+
+            <div className="pt-4 border-t border-gray-700">
+                <button 
+                    className="flex items-center p-3 w-full text-red-400 hover:bg-red-900/50 rounded-lg transition-all duration-200" 
+                    onClick={handleLogout} 
+                >
+                <LogOut size={20} className="mr-3" />
+                Logout
+                </button>
+            </div>
+        </div>
+    );
+  };
+
+  // *** START MODIFIED COMPONENT: Header to use currentUser ***
+  const Header = () => (
+    <header className="sticky top-0 z-20 bg-white shadow-md">
+      <div className="max-w-full mx-auto px-4 sm:px-6 lg:px-8 py-3 flex justify-between items-center">
+        {/* Mobile menu button */}
+        <button className="md:hidden p-2 text-gray-600 hover:text-blue-600" onClick={toggleSidebar}>
+          <Menu size={24} />
+        </button>
+        <h1 className="text-2xl font-semibold text-gray-800 hidden md:block">{activeMenu}</h1>
+
+        <div className="flex items-center space-x-4">
+          {/* User Profile - Displays Name and Role */}
+          <div className="flex items-center space-x-2 cursor-pointer p-1 rounded-full hover:bg-gray-100 transition">
+            <div className="h-8 w-8 rounded-full bg-red-200 flex items-center justify-center text-red-800 font-medium text-sm">
+              {/* Display first letter of name or role */}
+              {(currentUser?.name || userRole || 'U').charAt(0)}
+            </div>
+            {/* Display the full name or a fallback, hidden on small screens */}
+            <span className="text-sm font-medium text-gray-700 hidden sm:block">{currentUser?.name || userRole}</span> 
+            {/* Always display the role, bolded */}
+            <span className="text-sm font-bold text-indigo-600">{userRole}</span>
           </div>
-        ))}
-        {isTyping && (
-          <div className="flex justify-start">
-            <div className="max-w-[70%] p-3 rounded-lg shadow-md bg-gray-200 text-gray-900 rounded-bl-none">
-              <div className="flex items-center space-x-1">
-                <span className="animate-bounce-dot w-2 h-2 bg-gray-500 rounded-full inline-block"></span>
-                <span className="animate-bounce-dot animation-delay-200 w-2 h-2 bg-gray-500 rounded-full inline-block"></span>
-                <span className="animate-bounce-dot animation-delay-400 w-2 h-2 bg-gray-500 rounded-full inline-block"></span>
-                <span className="ml-2">Typing... / Menaip...</span>
+        </div>
+      </div>
+    </header>
+  );
+  // *** END MODIFIED COMPONENT: Header ***
+
+
+  // *** START MODIFIED COMPONENT: DashboardContent to use currentUser ***
+  const DashboardContent = () => {
+      // Role-specific stats for a richer dashboard experience
+      let totalAssignedProjects = 0;
+      let otherStat = null;
+      
+      // Safety check in case currentUser is somehow null, though it shouldn't be if isLoggedIn is true
+      if (!currentUser) return null;
+
+      if (currentUser.role === 'Admin') {
+          totalAssignedProjects = mockProjects.length;
+          otherStat = {
+              label: 'Total Projects Assigned', 
+              count: mockProjects.length, 
+              icon: BookOpen,
+              color: 'amber',
+          };
+      } else if (currentUser.role === 'Supervisor') {
+          totalAssignedProjects = mockProjects.filter(p => p.supervisorId === currentUser.id).length;
+          otherStat = {
+              label: 'Projects to Examine',
+              count: mockProjects.filter(p => p.examinerId === currentUser.id).length,
+              icon: UserCheck,
+              color: 'purple',
+          };
+      } else if (currentUser.role === 'Student') {
+          // Find if the student has a project. The count is 1 or 0.
+          totalAssignedProjects = mockProjects.filter(p => p.studentId === currentUser.id).length;
+          otherStat = {
+              label: 'Report Submission Status',
+              count: totalAssignedProjects > 0 ? 'Pending' : 'N/A',
+              icon: Clock,
+              color: 'red',
+          };
+      } else {
+        // Fallback for an unexpected role
+        totalAssignedProjects = mockProjects.length;
+        otherStat = { label: 'System Check', count: 'OK', icon: CheckCircle, color: 'blue' };
+      }
+
+      return (
+        <div className="p-4 sm:p-6 lg:p-8 space-y-8">
+            <h2 className="text-xl font-semibold text-gray-700">Welcome, {currentUser.name || currentUser.role}!</h2>
+          {/* Quick Stats Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Card 1: Supervisors/Lecturers */}
+            <div className="bg-white rounded-xl shadow-lg p-6 border-t-4 border-blue-500 hover:shadow-xl transition duration-300">
+              <p className="text-sm font-medium text-gray-500">Total Lecturers/Supervisors</p>
+              <div className="flex items-center mt-2 justify-between">
+                <p className="text-3xl font-bold text-gray-900">{mockUsers.filter(u => u.role === 'Supervisor').length}</p>
+                <Users size={36} className="text-blue-500 bg-blue-100 p-2 rounded-full" />
               </div>
+              <p className="text-sm text-gray-400 mt-1">Available academic staff</p>
+            </div>
+
+            {/* Card 2: Students/Your Projects */}
+            <div className="bg-white rounded-xl shadow-lg p-6 border-t-4 border-emerald-500 hover:shadow-xl transition duration-300">
+              <p className="text-sm font-medium text-gray-500">
+                  {currentUser.role === 'Student' ? 'Your Assigned Projects' : 'Total Students'}
+              </p>
+              <div className="flex items-center mt-2 justify-between">
+                <p className="text-3xl font-bold text-gray-900">
+                    {currentUser.role === 'Student' ? totalAssignedProjects : mockUsers.filter(u => u.role === 'Student').length}
+                </p>
+                <FileText size={36} className="text-emerald-500 bg-emerald-100 p-2 rounded-full" />
+              </div>
+              <p className="text-sm text-gray-400 mt-1">
+                  {currentUser.role === 'Student' ? 'Your current FYP titles' : 'All registered students'}
+              </p>
+            </div>
+
+            {/* Card 3: Role-Specific Stat */}
+            <div className={`bg-white rounded-xl shadow-lg p-6 border-t-4 border-${otherStat.color}-500 hover:shadow-xl transition duration-300`}>
+              <p className="text-sm font-medium text-gray-500">{otherStat.label}</p>
+              <div className="flex items-center mt-2 justify-between">
+                <p className="text-3xl font-bold text-gray-900">{otherStat.count}</p>
+                <otherStat.icon size={36} className={`text-${otherStat.color}-500 bg-${otherStat.color}-100 p-2 rounded-full`} />
+              </div>
+              <p className="text-sm text-gray-400 mt-1">Role-specific key performance indicator</p>
             </div>
           </div>
-        )}
-        <div ref={messagesEndRef} />
+        </div>
+      );
+  };
+  // *** END MODIFIED COMPONENT: DashboardContent ***
+  
+  // --- End of Sub-Components Definitions ---
+
+  // Conditional Rendering Logic: If not logged in, show the Login Page
+  if (!isLoggedIn) {
+    return <LoginPage />;
+  }
+
+
+  // If logged in, show the main dashboard layout
+  return (
+    <div className="min-h-screen bg-gray-100 antialiased">
+      <div className="flex">
+        {/* Sidebar */}
+        <Sidebar />
+
+        {/* Main Content Area - Use 'flex-1 flex flex-col' to push footer to bottom */}
+        <main className="flex-1 overflow-x-hidden overflow-y-auto flex flex-col">
+          {/* Header */}
+          <Header />
+
+          {/* Dynamic Content */}
+          <div className="flex-1">
+            {activeMenu === 'Dashboard' && <DashboardContent />}
+            {activeMenu === 'User Management' && <UserManagementContent />}
+            {activeMenu === 'Project Assignment' && <ProjectAssignmentContent />}
+            {activeMenu === 'Examiner Assignment' && <ExaminerAssignmentContent />}
+            {activeMenu === 'Submission Overview' && <SubmissionOverviewContent />}
+            {/* *** START MODIFIED CODE: Routes for new submission pages *** */}
+           {(activeMenu === 'Progress Report Submission' || activeMenu === 'Logbook Report Submission') && (
+    <ReportSubmissionContent
+        activeMenu={activeMenu}
+        currentUser={currentUser}
+        mockProjects={mockProjects}
+        setMockProjects={setMockProjects} // <-- Add this line!
+    />
+)}
+            {activeMenu === 'Supervisor Panel' && <SupervisorPanelContent />}
+            {activeMenu === 'Settings' && <SettingsContent />}
+
+            {/* Old fallback block is now less cluttered */}
+            {activeMenu !== 'Dashboard' && activeMenu !== 'User Management' && activeMenu !== 'Project Assignment' && activeMenu !== 'Examiner Assignment' && activeMenu !== 'Settings' && activeMenu !== 'Progress Report Submission' && activeMenu !== 'Logbook Report Submission' && activeMenu !== 'Supervisor Panel' && (
+              <div className="p-8">
+                <div className="bg-white rounded-xl shadow-lg p-10 text-center">
+                  <h2 className="text-2xl font-bold text-gray-800 mb-4">{activeMenu} Section</h2>
+                  <p className="text-gray-500">
+                    Content for the *{activeMenu}* page would go here. This provides the structure for a multi-page academic system.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Footer - Positioned relative to the main content area and aligned to the bottom */}
+          <footer className="w-full bg-white border-t border-gray-200 mt-8">
+            <div className="text-center text-sm text-gray-500 py-4 px-4">
+              &copy; {new Date().getFullYear()} FTKEN FYP Management System. All rights reserved. | Universiti Malaysia Perlis (UniMAP)
+            </div>
+          </footer>
+        </main>
       </div>
-
-      <form onSubmit={handleSendMessage} className="flex p-4 bg-white rounded-xl shadow-lg">
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={isListening ? `Listening in ${voiceLang === 'en-US' ? 'English' : 'Malay'}...` : "Type your message... / Taip mesej anda..."}
-          className="flex-1 p-3 border border-gray-300 rounded-l-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200"
-          disabled={isTyping}
-        />
-        {/* Language Toggle Button */}
-        <button
-          type="button"
-          onClick={toggleVoiceLanguage}
-          className="p-3 rounded-none bg-blue-500 hover:bg-blue-600 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200 ease-in-out flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-          title={`Switch Voice Input Language to ${voiceLang === 'en-US' ? 'Malay' : 'English'}`}
-        >
-          {voiceLang === 'en-US' ? 'EN' : 'BM'}
-        </button>
-
-        {/* Microphone button for voice input */}
-        <button
-          type="button"
-          onClick={toggleVoiceInput}
-          className={`p-3 rounded-none ${isListening ? 'bg-red-500 hover:bg-red-600' : 'bg-gray-600 hover:bg-gray-700'} text-white focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition duration-200 ease-in-out flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed`}
-          disabled={isTyping}
-          title={isListening ? "Stop Voice Input" : "Start Voice Input"}
-        >
-          {/* Microphone icon (using inline SVG for simplicity) */}
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="feather feather-mic"
-          >
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-            <line x1="12" y1="19" x2="12" y2="23"></line>
-            <line x1="8" y1="23" x2="16" y2="23"></line>
-          </svg>
-        </button>
-        <button
-          type="submit"
-          className="bg-blue-700 text-white p-3 rounded-r-lg hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200 ease-in-out flex items-center justify-center
-                     disabled:opacity-50 disabled:cursor-not-allowed"
-          disabled={isTyping}
-        >
-          {/* Send icon (using inline SVG for simplicity) */}
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="feather feather-send"
-          >
-            <line x1="22" y1="2" x2="11" y2="13"></line>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-          </svg>
-          <span className="hidden sm:inline ml-2">Send / Hantar</span>
-        </button>
-      </form>
     </div>
   );
 };
